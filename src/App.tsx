@@ -1,0 +1,974 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import { ArrowLeft, Pencil } from 'lucide-react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
+import { AuthGateModal } from './components/AuthGateModal';
+import { EditMatchModal } from './components/EditMatchModal';
+import { LiveScoreTab } from './components/LiveScoreTab';
+import { MatchHistoryView } from './components/MatchHistoryView';
+import { NewMatchSetup } from './components/NewMatchSetup';
+import { ScorecardTab } from './components/ScorecardTab';
+import { AppSection, TopNav } from './components/TopNav';
+import { auth, googleProvider } from './services/firebase';
+import {
+  createMatchInFirestore,
+  deleteMatchFromFirestore,
+  getMatchCloudState,
+  migrateMatchInFirestore,
+  subscribeToUserMatches,
+  syncUserProfile,
+  updateMatchInFirestore,
+} from './services/matchService';
+import { CricketMatch, InningsData, NewMatchConfig } from './types/cricket';
+import {
+  applyBallToMatch,
+  computeLiveResultText,
+  createBatter,
+  createBowler,
+  createInitialInnings,
+  createNewMatch,
+  EditMatchDetailsInput,
+  makeId,
+  RecordBallInput,
+  renamePlayerInMatch,
+  undoLastBallInMatch,
+  updateMatchDetails,
+} from './utils/scoringEngine';
+
+type ScoringTab = 'live' | 'scorecard';
+type ThemeMode = 'light' | 'dark';
+
+const LOCAL_MATCH_STORAGE_KEY = 'pavilion_scorer_guest_match_v1';
+const THEME_STORAGE_KEY = 'pavilion_scorer_theme_v1';
+
+const SECTION_ORDER: Record<AppSection, number> = {
+  new_match: 0,
+  scorer: 1,
+  history: 2,
+};
+
+export default function App() {
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === 'dark' || saved === 'light') return saved;
+      if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+        return 'dark';
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return 'light';
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
+
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('login');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+
+  const [editModalOpen, setEditModalOpen] = useState(false);
+
+  const [activeSection, setActiveSection] = useState<AppSection>('new_match');
+  const [sectionDirection, setSectionDirection] = useState<1 | -1>(1);
+  const [scoringTab, setScoringTab] = useState<ScoringTab>('live');
+  const [tabDirection, setTabDirection] = useState<1 | -1>(1);
+
+  const [viewingArchivedMatch, setViewingArchivedMatch] =
+    useState<CricketMatch | null>(null);
+
+  const navigateSection = useCallback(
+    (next: AppSection) => {
+      if (next === 'history') {
+        setViewingArchivedMatch(null);
+      }
+      if (next === activeSection) return;
+      setSectionDirection(SECTION_ORDER[next] >= SECTION_ORDER[activeSection] ? 1 : -1);
+      setActiveSection(next);
+    },
+    [activeSection]
+  );
+
+  const switchScoringTab = useCallback(
+    (next: ScoringTab) => {
+      if (next === scoringTab) return;
+      setTabDirection(next === 'scorecard' ? 1 : -1);
+      setScoringTab(next);
+    },
+    [scoringTab]
+  );
+
+  const [activeMatch, setActiveMatch] = useState<CricketMatch | null>(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_MATCH_STORAGE_KEY);
+      return saved ? (JSON.parse(saved) as CricketMatch) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [matchesHistory, setMatchesHistory] = useState<CricketMatch[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+
+  const activeMatchRef = useRef<CricketMatch | null>(activeMatch);
+  const cloudMatchIdsRef = useRef<Set<string>>(new Set());
+  const lockedCloudIdsRef = useRef<Set<string>>(new Set());
+  const legacyMismatchIdsRef = useRef<Set<string>>(new Set());
+  const historyLoadedRef = useRef(false);
+  const writeQueueRef = useRef<Map<string, Promise<void>>>(new Map());
+  const saveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    activeMatchRef.current = activeMatch;
+  }, [activeMatch]);
+
+  // Auth listener
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (nextUser) {
+        try {
+          await syncUserProfile(nextUser);
+        } catch (err) {
+          console.error('Failed to sync profile:', err);
+        }
+      } else {
+        setMatchesHistory([]);
+        cloudMatchIdsRef.current.clear();
+        lockedCloudIdsRef.current.clear();
+        legacyMismatchIdsRef.current.clear();
+        historyLoadedRef.current = false;
+      }
+    });
+    return unsub;
+  }, []);
+
+  // Real-time Match History subscription (only when authenticated)
+  useEffect(() => {
+    if (!authReady || !user) return;
+    setHistoryLoading(true);
+    const unsub = subscribeToUserMatches(
+      user.uid,
+      (items, schemaMismatchIds) => {
+        const ids = new Set<string>();
+        const locked = new Set<string>();
+        items.forEach((m) => {
+          ids.add(m.id);
+          if (m.status === 'completed') locked.add(m.id);
+        });
+        cloudMatchIdsRef.current = ids;
+        locked.forEach((id) => lockedCloudIdsRef.current.add(id));
+        legacyMismatchIdsRef.current = schemaMismatchIds;
+        historyLoadedRef.current = true;
+        setMatchesHistory(items);
+        setHistoryLoading(false);
+
+        // If the active match was already completed in Firestore, sync local state so no further writes attempt to mutate a locked match
+        setActiveMatch((prev) => {
+          if (!prev) return prev;
+          const cloudCopy = items.find((m) => m.id === prev.id);
+          if (cloudCopy && cloudCopy.status === 'completed' && prev.status !== 'completed') {
+            return cloudCopy;
+          }
+          return prev;
+        });
+      },
+      () => {
+        setHistoryLoading(false);
+      }
+    );
+    return unsub;
+  }, [authReady, user]);
+
+  // Persist guest match locally when signed out
+  useEffect(() => {
+    if (!activeMatch) return;
+    try {
+      localStorage.setItem(LOCAL_MATCH_STORAGE_KEY, JSON.stringify(activeMatch));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [activeMatch]);
+
+  // Serialized cloud save helper (prevents out-of-order writes and post-completion writes)
+  const persistMatchToCloud = useCallback(
+    async (matchToSave: CricketMatch, immediate = false, includeMetadata = false) => {
+      if (!user) return;
+      if (lockedCloudIdsRef.current.has(matchToSave.id)) return;
+
+      const isCompleting = matchToSave.status === 'completed';
+
+      const executeSave = async () => {
+        const runWrite = async () => {
+          try {
+            if (legacyMismatchIdsRef.current.has(matchToSave.id)) {
+              await migrateMatchInFirestore(matchToSave, user.uid);
+              legacyMismatchIdsRef.current.delete(matchToSave.id);
+              cloudMatchIdsRef.current.add(matchToSave.id);
+            } else if (!cloudMatchIdsRef.current.has(matchToSave.id)) {
+              const cloudState =
+                !historyLoadedRef.current || cloudMatchIdsRef.current.size >= 100
+                  ? await getMatchCloudState(matchToSave.id)
+                  : { exists: false as const, accessible: true };
+              if (cloudState.exists) {
+                if (!cloudState.accessible) {
+                  const forkedId = makeId('match');
+                  const forked: CricketMatch = {
+                    ...matchToSave,
+                    id: forkedId,
+                    ownerId: user.uid,
+                  };
+                  await createMatchInFirestore(forked, user.uid);
+                  cloudMatchIdsRef.current.add(forkedId);
+                  lockedCloudIdsRef.current.add(matchToSave.id);
+                  setActiveMatch((prev) =>
+                    prev && prev.id === matchToSave.id ? forked : prev
+                  );
+                  setSyncNotice(null);
+                  return;
+                }
+                cloudMatchIdsRef.current.add(matchToSave.id);
+                if (cloudState.status === 'completed') {
+                  lockedCloudIdsRef.current.add(matchToSave.id);
+                  return;
+                }
+                if (cloudState.hasSchemaMismatch) {
+                  await migrateMatchInFirestore(matchToSave, user.uid);
+                } else {
+                  await updateMatchInFirestore(matchToSave, isCompleting, includeMetadata);
+                }
+              } else {
+                await createMatchInFirestore(matchToSave, user.uid);
+                cloudMatchIdsRef.current.add(matchToSave.id);
+              }
+            } else {
+              await updateMatchInFirestore(matchToSave, isCompleting, includeMetadata);
+            }
+            if (isCompleting) {
+              lockedCloudIdsRef.current.add(matchToSave.id);
+            }
+            setSyncNotice(null);
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : '';
+            if (msg.includes('Missing or insufficient permissions')) {
+              const cloudState = await getMatchCloudState(matchToSave.id);
+              if (cloudState.exists && cloudState.accessible && cloudState.status === 'completed') {
+                lockedCloudIdsRef.current.add(matchToSave.id);
+                setSyncNotice(null);
+                return;
+              }
+              if (!cloudState.exists && cloudState.accessible) {
+                try {
+                  await createMatchInFirestore(matchToSave, user.uid);
+                  cloudMatchIdsRef.current.add(matchToSave.id);
+                  if (isCompleting) {
+                    lockedCloudIdsRef.current.add(matchToSave.id);
+                  }
+                  setSyncNotice(null);
+                  return;
+                } catch (createErr) {
+                  console.error('Cloud recreate error:', createErr);
+                }
+              }
+              if (cloudState.exists && cloudState.accessible) {
+                try {
+                  await migrateMatchInFirestore(matchToSave, user.uid);
+                  legacyMismatchIdsRef.current.delete(matchToSave.id);
+                  cloudMatchIdsRef.current.add(matchToSave.id);
+                  if (isCompleting) {
+                    lockedCloudIdsRef.current.add(matchToSave.id);
+                  }
+                  setSyncNotice(null);
+                  return;
+                } catch (migrateErr) {
+                  console.error('Cloud migration error:', migrateErr);
+                }
+              }
+              if (cloudState.exists && !cloudState.accessible) {
+                try {
+                  const forkedId = makeId('match');
+                  const forked: CricketMatch = {
+                    ...matchToSave,
+                    id: forkedId,
+                    ownerId: user.uid,
+                  };
+                  await createMatchInFirestore(forked, user.uid);
+                  cloudMatchIdsRef.current.add(forkedId);
+                  lockedCloudIdsRef.current.add(matchToSave.id);
+                  setActiveMatch((prev) =>
+                    prev && prev.id === matchToSave.id ? forked : prev
+                  );
+                  setSyncNotice(null);
+                  return;
+                } catch (forkErr) {
+                  console.error('Cloud fork error:', forkErr);
+                }
+              }
+            }
+            console.error('Cloud save error:', err);
+            setSyncNotice('Could not sync latest ball to cloud.');
+          }
+        };
+
+        const prevTail = writeQueueRef.current.get(matchToSave.id) || Promise.resolve();
+        const nextTail = prevTail.then(runWrite, runWrite);
+        writeQueueRef.current.set(matchToSave.id, nextTail);
+        await nextTail;
+      };
+
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+
+      if (immediate || isCompleting || includeMetadata) {
+        await executeSave();
+      } else {
+        saveTimerRef.current = window.setTimeout(() => {
+          void executeSave();
+        }, 1200);
+      }
+    },
+    [user]
+  );
+
+  // If user signs in while holding an unsynced local match, save it to Firestore
+  useEffect(() => {
+    if (!user || !activeMatch) return;
+    if (
+      activeMatch.ownerId === 'local' &&
+      !cloudMatchIdsRef.current.has(activeMatch.id)
+    ) {
+      const claimed: CricketMatch = { ...activeMatch, ownerId: user.uid };
+      activeMatchRef.current = claimed;
+      setActiveMatch(claimed);
+      void persistMatchToCloud(claimed, true);
+    }
+  }, [user, activeMatch, persistMatchToCloud]);
+
+  const handleOpenAuth = (mode: 'login' | 'signup' = 'login') => {
+    setAuthModalMode(mode);
+    setAuthError(null);
+    setAuthModalOpen(true);
+  };
+
+  const handleGoogleSignIn = async () => {
+    setIsSigningIn(true);
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+      setAuthModalOpen(false);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Unable to complete Google sign-in.';
+      setAuthError(msg);
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await signOut(auth);
+      setSyncNotice(null);
+    } catch (err) {
+      console.error('Sign out failed:', err);
+    }
+  };
+
+  const handleStartMatch = (config: NewMatchConfig) => {
+    const newMatch = createNewMatch(config, user?.uid || 'local');
+    setViewingArchivedMatch(null);
+    activeMatchRef.current = newMatch;
+    setActiveMatch(newMatch);
+    setScoringTab('live');
+    setTabDirection(-1);
+    navigateSection('scorer');
+    if (user) {
+      setMatchesHistory((prev) =>
+        [newMatch, ...prev.filter((m) => m.id !== newMatch.id)].sort(
+          (a, b) => b.updatedAtMs - a.updatedAtMs
+        )
+      );
+      void persistMatchToCloud(newMatch, true);
+    }
+  };
+
+  const updateActiveAndSync = (
+    updater: (prev: CricketMatch) => CricketMatch,
+    immediate = false,
+    includeMetadata = false
+  ) => {
+    const prev = activeMatchRef.current;
+    if (!prev) return;
+    const next = updater(prev);
+    if (prev === next) return;
+    activeMatchRef.current = next;
+    setActiveMatch(next);
+    if (next.status === 'completed') {
+      setEditModalOpen(false);
+    }
+    if (user) {
+      if (next.status === 'completed') {
+        setMatchesHistory((prevHist) =>
+          [next, ...prevHist.filter((m) => m.id !== next.id)].sort(
+            (a, b) => b.updatedAtMs - a.updatedAtMs
+          )
+        );
+      }
+      void persistMatchToCloud(
+        next,
+        immediate || next.status === 'completed',
+        includeMetadata
+      );
+    }
+  };
+
+  const handleRecordBall = (input: RecordBallInput) => {
+    updateActiveAndSync((prev) => applyBallToMatch(prev, input));
+  };
+
+  const handleUndoBall = () => {
+    updateActiveAndSync((prev) => undoLastBallInMatch(prev));
+  };
+
+  const handleSwapStrike = () => {
+    updateActiveAndSync((prev) => {
+      const inn = prev.currentInnings === 1 ? prev.innings1 : prev.innings2;
+      if (!inn) return prev;
+      const updated: InningsData = {
+        ...inn,
+        strikerId: inn.nonStrikerId,
+        nonStrikerId: inn.strikerId,
+      };
+      return {
+        ...prev,
+        ...(prev.currentInnings === 1
+          ? { innings1: updated }
+          : { innings2: updated }),
+        updatedAtMs: Date.now(),
+      };
+    });
+  };
+
+  const handleAddBatter = (name: string) => {
+    updateActiveAndSync((prev) => {
+      const inn = prev.currentInnings === 1 ? prev.innings1 : prev.innings2;
+      if (!inn) return prev;
+      const newBatter = createBatter(name, inn.batters.length + 1);
+      const updated: InningsData = {
+        ...inn,
+        batters: [...inn.batters, newBatter],
+        strikerId: inn.strikerId || newBatter.id,
+        nonStrikerId: inn.strikerId ? inn.nonStrikerId || newBatter.id : inn.nonStrikerId,
+      };
+      return {
+        ...prev,
+        ...(prev.currentInnings === 1
+          ? { innings1: updated }
+          : { innings2: updated }),
+        updatedAtMs: Date.now(),
+      };
+    });
+  };
+
+  const handleSelectBowler = (bowlerIdOrName: string, isNew: boolean) => {
+    updateActiveAndSync((prev) => {
+      const inn = prev.currentInnings === 1 ? prev.innings1 : prev.innings2;
+      if (!inn) return prev;
+      let nextBowlers = inn.bowlers;
+      let nextBowlerId = bowlerIdOrName;
+      if (isNew) {
+        const created = createBowler(bowlerIdOrName);
+        nextBowlers = [...inn.bowlers, created];
+        nextBowlerId = created.id;
+      }
+      const updated: InningsData = {
+        ...inn,
+        bowlers: nextBowlers,
+        bowlerId: nextBowlerId,
+      };
+      return {
+        ...prev,
+        ...(prev.currentInnings === 1
+          ? { innings1: updated }
+          : { innings2: updated }),
+        updatedAtMs: Date.now(),
+      };
+    });
+  };
+
+  const handleEditPlayerName = (
+    inningsNum: 1 | 2,
+    role: 'batter' | 'bowler',
+    playerId: string,
+    newName: string
+  ) => {
+    updateActiveAndSync(
+      (prev) => renamePlayerInMatch(prev, inningsNum, role, playerId, newName),
+      true
+    );
+  };
+
+  const handleSaveMatchDetails = (details: EditMatchDetailsInput) => {
+    updateActiveAndSync((prev) => updateMatchDetails(prev, details), true, true);
+  };
+
+  const handleEndFirstInnings = () => {
+    updateActiveAndSync(
+      (prev) => {
+        if (prev.currentInnings !== 1 || prev.innings1.isCompleted) return prev;
+        const completedInn1: InningsData = { ...prev.innings1, isCompleted: true };
+        const next: CricketMatch = {
+          ...prev,
+          innings1: completedInn1,
+          updatedAtMs: Date.now(),
+        };
+        next.resultText = computeLiveResultText(next);
+        return next;
+      },
+      true
+    );
+  };
+
+  const handleStartSecondInnings = (
+    opener1: string,
+    opener2: string,
+    openingBowler: string
+  ) => {
+    updateActiveAndSync(
+      (prev) => {
+        const inn2 = createInitialInnings(
+          prev.innings1.bowlingTeam,
+          prev.innings1.battingTeam,
+          opener1,
+          opener2,
+          openingBowler
+        );
+        const next: CricketMatch = {
+          ...prev,
+          currentInnings: 2,
+          innings1: { ...prev.innings1, isCompleted: true },
+          innings2: inn2,
+          updatedAtMs: Date.now(),
+        };
+        next.resultText = computeLiveResultText(next);
+        return next;
+      },
+      true
+    );
+  };
+
+  const handleCompleteMatchEarly = () => {
+    updateActiveAndSync(
+      (prev) => {
+        if (prev.status === 'completed') return prev;
+        const next: CricketMatch = {
+          ...prev,
+          status: 'completed',
+          innings1: { ...prev.innings1, isCompleted: true },
+          innings2: prev.innings2
+            ? { ...prev.innings2, isCompleted: true }
+            : null,
+          updatedAtMs: Date.now(),
+        };
+        next.resultText = prev.innings2
+          ? computeLiveResultText(next)
+          : `${prev.innings1.battingTeam} ${prev.innings1.runs}/${prev.innings1.wickets} · Match Concluded`;
+        return next;
+      },
+      true
+    );
+  };
+
+  const handleOpenHistoryMatch = (
+    match: CricketMatch,
+    initialTab: ScoringTab
+  ) => {
+    if (match.status === 'completed') {
+      setViewingArchivedMatch(match);
+      return;
+    }
+    setViewingArchivedMatch(null);
+    activeMatchRef.current = match;
+    setActiveMatch(match);
+    setScoringTab(initialTab);
+    setTabDirection(initialTab === 'scorecard' ? 1 : -1);
+    navigateSection('scorer');
+  };
+
+  const handleDeleteHistoryMatch = async (matchId: string) => {
+    try {
+      await deleteMatchFromFirestore(matchId);
+      cloudMatchIdsRef.current.delete(matchId);
+      lockedCloudIdsRef.current.delete(matchId);
+      if (viewingArchivedMatch?.id === matchId) {
+        setViewingArchivedMatch(null);
+      }
+      if (activeMatchRef.current?.id === matchId) {
+        activeMatchRef.current = null;
+        setActiveMatch(null);
+        localStorage.removeItem(LOCAL_MATCH_STORAGE_KEY);
+      }
+    } catch (err) {
+      console.error('Delete match failed:', err);
+    }
+  };
+
+  const isLiveTab = scoringTab === 'live';
+  const activeLiveMatch =
+    activeMatch && activeMatch.status !== 'completed' ? activeMatch : null;
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen bg-[#F4F7FB] dark:bg-[#060C1A] text-slate-900 dark:text-slate-100 transition-colors duration-150 overflow-x-hidden">
+        <TopNav
+          activeSection={activeSection}
+          hasActiveMatch={Boolean(activeLiveMatch)}
+          user={user}
+          authLoading={!authReady}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onNavigate={navigateSection}
+          onOpenAuth={() => handleOpenAuth('login')}
+          onSignOut={handleSignOut}
+        />
+
+        <main>
+          <AnimatePresence mode="wait" initial={false}>
+            {activeSection === 'new_match' && (
+              <motion.div
+                key="section-new-match"
+                initial={{ opacity: 0, x: sectionDirection * 28 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -sectionDirection * 28 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <NewMatchSetup
+                  user={user}
+                  onStartMatch={handleStartMatch}
+                  onOpenAuth={handleOpenAuth}
+                />
+              </motion.div>
+            )}
+
+            {activeSection === 'history' && (
+              <motion.div
+                key="section-history"
+                initial={{ opacity: 0, x: sectionDirection * 28 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -sectionDirection * 28 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              >
+                {viewingArchivedMatch ? (
+                  <div className="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-6 pb-10 space-y-5 sm:space-y-6">
+                    <div className="border rounded-2xl p-5 sm:p-6 text-white bg-[#0A1D3D] border-[#163366]">
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-blue-100/80">
+                            <span className="font-semibold text-white">
+                              {viewingArchivedMatch.format}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>{viewingArchivedMatch.oversLimit} Overs</span>
+                            {viewingArchivedMatch.venue && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{viewingArchivedMatch.venue}</span>
+                              </>
+                            )}
+                            <span aria-hidden="true">·</span>
+                            <span>Final</span>
+                          </div>
+                          <h1 className="mt-1 font-display text-xl sm:text-2xl font-bold text-white">
+                            {viewingArchivedMatch.title}
+                          </h1>
+                          {viewingArchivedMatch.resultText && (
+                            <p className="mt-1 text-sm text-blue-100">
+                              {viewingArchivedMatch.resultText}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setViewingArchivedMatch(null)}
+                            className="min-h-[40px] px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-medium rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <ArrowLeft className="w-3.5 h-3.5" />
+                            <span>Back to Match History</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => navigateSection('new_match')}
+                            className="min-h-[40px] px-3.5 py-2 bg-white hover:bg-blue-100 text-[#0A1D3D] text-xs font-semibold rounded-xl transition-colors whitespace-nowrap"
+                          >
+                            Start a new match
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <ScorecardTab match={viewingArchivedMatch} />
+                  </div>
+                ) : (
+                  <MatchHistoryView
+                    user={user}
+                    matches={matchesHistory}
+                    loading={historyLoading}
+                    onOpenMatch={handleOpenHistoryMatch}
+                    onDeleteMatch={handleDeleteHistoryMatch}
+                    onNewMatch={() => navigateSection('new_match')}
+                    onOpenAuth={handleOpenAuth}
+                  />
+                )}
+              </motion.div>
+            )}
+
+            {activeSection === 'scorer' && !activeLiveMatch && (
+              <motion.div
+                key="section-scorer-empty"
+                initial={{ opacity: 0, x: sectionDirection * 28 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -sectionDirection * 28 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                className="max-w-3xl mx-auto px-4 sm:px-6 py-10"
+              >
+                <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center">
+                  <h1 className="font-display text-2xl font-bold text-[#0A1D3D] dark:text-white">
+                    {activeMatch?.status === 'completed'
+                      ? 'Match Completed'
+                      : 'No Live Match Active'}
+                  </h1>
+                  <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
+                    {activeMatch?.status === 'completed'
+                      ? `${activeMatch.resultText}. This match has been moved to Match History.`
+                      : 'Start a new match to begin ball-by-ball scoring, or open an in-progress match from your Match History.'}
+                  </p>
+                  <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => navigateSection('new_match')}
+                      className="min-h-[44px] px-5 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors"
+                    >
+                      Start a new match
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateSection('history')}
+                      className="min-h-[44px] px-5 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 hover:text-[#0A1D3D] dark:hover:bg-blue-900/60 dark:hover:text-blue-100 text-slate-800 dark:text-slate-100 text-sm font-semibold rounded-xl transition-colors"
+                    >
+                      Match History
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
+            {activeSection === 'scorer' && activeLiveMatch && (
+              <motion.div
+                key="section-scorer-active"
+                initial={{ opacity: 0, x: sectionDirection * 28 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -sectionDirection * 28 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                className="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-6 pb-10 space-y-5 sm:space-y-6"
+              >
+                {/* Match Context Header — unified vibrant Navy theme across Live Score & Scorecard */}
+                <div className="border rounded-2xl p-5 sm:p-6 space-y-5 text-white bg-[#0A1D3D] border-[#163366] transition-colors duration-200">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-blue-100/80">
+                        <span className="font-semibold text-white">
+                          {activeLiveMatch.format}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{activeLiveMatch.oversLimit} Overs</span>
+                        {activeLiveMatch.venue && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{activeLiveMatch.venue}</span>
+                          </>
+                        )}
+                        <span aria-hidden="true">·</span>
+                        <span>Scoring Live</span>
+                      </div>
+                      <h1 className="mt-1 font-display text-xl sm:text-2xl font-bold text-white">
+                        {activeLiveMatch.title}
+                      </h1>
+                    </div>
+
+                    {/* Match Lifecycle Actions + Edit Match button */}
+                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      {!user && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAuth('login')}
+                          className="min-h-[40px] px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-medium rounded-xl transition-colors whitespace-nowrap"
+                        >
+                          Sign in to Save History
+                        </button>
+                      )}
+
+                      {activeLiveMatch.currentInnings === 1 &&
+                        !activeLiveMatch.innings1.isCompleted && (
+                          <button
+                            type="button"
+                            onClick={handleEndFirstInnings}
+                            className="min-h-[40px] px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-medium rounded-xl transition-colors whitespace-nowrap"
+                          >
+                            End 1st Innings
+                          </button>
+                        )}
+
+                      <button
+                        type="button"
+                        onClick={() => setEditModalOpen(true)}
+                        className="min-h-[40px] px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-medium rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Edit Match</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleCompleteMatchEarly}
+                        className="min-h-[40px] px-3.5 py-2 bg-white hover:bg-blue-100 text-[#0A1D3D] text-xs font-semibold rounded-xl transition-colors whitespace-nowrap"
+                      >
+                        Finish Match
+                      </button>
+                    </div>
+                  </div>
+
+                  {syncNotice && (
+                    <p className="text-xs text-amber-300">{syncNotice}</p>
+                  )}
+
+                  {/* Primary Two-Tab Bar with Sliding Active Pill: Live Score & Scorecard */}
+                  <div
+                    role="tablist"
+                    aria-label="Match Scoring Views"
+                    className="flex items-center gap-1 p-1 bg-black/30 rounded-xl w-full sm:w-fit"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={isLiveTab}
+                      onClick={() => switchScoringTab('live')}
+                      className={`relative flex-1 sm:flex-initial min-h-[40px] px-5 py-2 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                        isLiveTab
+                          ? 'text-[#0A1D3D]'
+                          : 'text-white/75 hover:text-white'
+                      }`}
+                    >
+                      {isLiveTab && (
+                        <motion.span
+                          layoutId="scoring-tab-pill"
+                          transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                          className="absolute inset-0 bg-white rounded-lg shadow-sm"
+                        />
+                      )}
+                      <span className="relative z-10">Live Score</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={!isLiveTab}
+                      onClick={() => switchScoringTab('scorecard')}
+                      className={`relative flex-1 sm:flex-initial min-h-[40px] px-5 py-2 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                        !isLiveTab
+                          ? 'text-[#0A1D3D]'
+                          : 'text-white/75 hover:text-white'
+                      }`}
+                    >
+                      {!isLiveTab && (
+                        <motion.span
+                          layoutId="scoring-tab-pill"
+                          transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                          className="absolute inset-0 bg-white rounded-lg shadow-sm"
+                        />
+                      )}
+                      <span className="relative z-10">Scorecard</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Active Tab Panel with Sliding Content Transition */}
+                <AnimatePresence mode="wait" initial={false}>
+                  {isLiveTab ? (
+                    <motion.div
+                      key="tab-live"
+                      initial={{ opacity: 0, x: tabDirection * 24 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: -tabDirection * 24 }}
+                      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                    >
+                      <LiveScoreTab
+                        match={activeLiveMatch}
+                        onRecordBall={handleRecordBall}
+                        onUndoBall={handleUndoBall}
+                        onSwapStrike={handleSwapStrike}
+                        onAddBatter={handleAddBatter}
+                        onSelectBowler={handleSelectBowler}
+                        onStartSecondInnings={handleStartSecondInnings}
+                        onViewScorecard={() => switchScoringTab('scorecard')}
+                        onNewMatch={() => navigateSection('new_match')}
+                      />
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      key="tab-scorecard"
+                      initial={{ opacity: 0, x: tabDirection * 24 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: -tabDirection * 24 }}
+                      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                    >
+                      <ScorecardTab
+                        match={activeLiveMatch}
+                        onEditPlayerName={handleEditPlayerName}
+                      />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </main>
+
+        <AuthGateModal
+          isOpen={authModalOpen}
+          mode={authModalMode}
+          errorMessage={authError}
+          isSigningIn={isSigningIn}
+          onClose={() => setAuthModalOpen(false)}
+          onGoogleSignIn={handleGoogleSignIn}
+          onSwitchMode={(m) => setAuthModalMode(m)}
+        />
+
+        {activeLiveMatch && (
+          <EditMatchModal
+            isOpen={editModalOpen}
+            match={activeLiveMatch}
+            onClose={() => setEditModalOpen(false)}
+            onSave={handleSaveMatchDetails}
+          />
+        )}
+      </div>
+    </MotionConfig>
+  );
+}

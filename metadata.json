@@ -1,0 +1,8 @@
+{
+  "name": "Pavilion Scorer",
+  "description": "Cricket match scoring console with live ball-by-ball scoring, full innings scorecards, Google sign-in, and persistent match history.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,177 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile for a cricket scorer user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "User display name."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "User email address (private to owner)."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional user profile avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "email", "photoURL", "createdAt", "updatedAt"]
+    },
+    "CricketMatch": {
+      "title": "CricketMatch",
+      "description": "A live or completed cricket match with innings scorecards and ball history owned by a signed-in scorer.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the match owner."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Match title."
+        },
+        "venue": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Ground or venue name."
+        },
+        "format": {
+          "type": "string",
+          "enum": ["T10", "T20", "ODI", "CUSTOM"],
+          "description": "Match format."
+        },
+        "oversLimit": {
+          "type": "integer",
+          "description": "Maximum overs per innings (1 to 100)."
+        },
+        "teamAName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Name of Team A."
+        },
+        "teamAShort": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10,
+          "description": "Short code of Team A."
+        },
+        "teamBName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Name of Team B."
+        },
+        "teamBShort": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10,
+          "description": "Short code of Team B."
+        },
+        "tossWinner": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Team name that won the toss."
+        },
+        "tossDecision": {
+          "type": "string",
+          "enum": ["bat", "bowl"],
+          "description": "Decision taken by toss winner."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["in_progress", "completed"],
+          "description": "Match lifecycle status. Completed matches are locked against further edits."
+        },
+        "currentInnings": {
+          "type": "integer",
+          "description": "Active innings number (1 or 2)."
+        },
+        "resultText": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Match result or current status summary."
+        },
+        "innings1": {
+          "type": "object",
+          "description": "First innings state, batting/bowling tables, fall of wickets, and ball log."
+        },
+        "innings2": {
+          "type": "object",
+          "description": "Second innings state (or null before second innings begins)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when match was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when match was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "venue",
+        "format",
+        "oversLimit",
+        "teamAName",
+        "teamAShort",
+        "teamBName",
+        "teamBShort",
+        "tossWinner",
+        "tossDecision",
+        "status",
+        "currentInnings",
+        "resultText",
+        "innings1",
+        "innings2",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents isolated strictly to their owner."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/CricketMatch" },
+      "description": "Cricket matches scored and owned by authenticated users."
+    }
+  }
+}
