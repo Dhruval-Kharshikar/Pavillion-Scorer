@@ -1,0 +1,140 @@
+import { CheckCircle2, ClipboardList } from 'lucide-react';
+import { motion } from 'motion/react';
+import { CricketMatch } from '../types/cricket';
+import { formatOvers } from '../utils/scoringEngine';
+import { getMatchTeamShortCode, getTeamOutcome } from './MatchCardList';
+
+interface MatchCompletedModalProps {
+  isOpen: boolean;
+  match: CricketMatch;
+  syncNotice?: string | null;
+  onContinue: () => void;
+  onViewScorecard: () => void;
+}
+
+export function MatchCompletedModal({
+  isOpen,
+  match,
+  syncNotice,
+  onContinue,
+  onViewScorecard,
+}: MatchCompletedModalProps) {
+  if (!isOpen) return null;
+
+  const inn1Short = getMatchTeamShortCode(match, match.innings1.battingTeam);
+  const inn2TeamName = match.innings2
+    ? match.innings2.battingTeam
+    : match.innings1.bowlingTeam;
+  const inn2Short = getMatchTeamShortCode(match, inn2TeamName);
+  const { inn1Faded, inn2Faded } = getTeamOutcome(match);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="match-completed-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm"
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 14, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        className="w-full max-w-md bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden"
+      >
+        <div className="px-6 py-5 bg-[#0A1D3D] text-white flex items-start gap-3">
+          <CheckCircle2 className="w-6 h-6 text-emerald-300 shrink-0 mt-0.5" />
+          <div>
+            <p className="text-xs font-medium text-blue-200">
+              {match.format} · {match.oversLimit} Overs
+            </p>
+            <h2 id="match-completed-title" className="font-display text-xl font-bold">
+              Match Completed
+            </h2>
+          </div>
+        </div>
+
+        <div className="p-6 space-y-5">
+          <div className="space-y-1">
+            <p className="font-display text-lg font-bold text-[#0A1D3D] dark:text-white">
+              {match.resultText}
+            </p>
+            {match.venue && (
+              <p className="text-xs text-slate-400 dark:text-slate-500">
+                {match.venue}
+              </p>
+            )}
+          </div>
+
+          {/* Final Score Summary */}
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800 space-y-2">
+            <div
+              className={`flex items-baseline justify-between gap-4 ${
+                inn1Faded
+                  ? 'text-slate-400 dark:text-slate-500 font-medium'
+                  : 'text-[#0A1D3D] dark:text-white font-bold'
+              }`}
+            >
+              <span className="font-display text-sm sm:text-base">{inn1Short}</span>
+              <div className="flex items-baseline gap-2 font-mono tabular-nums">
+                <span className="text-sm sm:text-base">
+                  {match.innings1.runs}/{match.innings1.wickets}
+                </span>
+                <span className="text-xs font-normal opacity-80">
+                  {formatOvers(match.innings1.legalBalls)} overs
+                </span>
+              </div>
+            </div>
+
+            <div
+              className={`flex items-baseline justify-between gap-4 ${
+                !match.innings2 || inn2Faded
+                  ? 'text-slate-400 dark:text-slate-500 font-medium'
+                  : 'text-[#0A1D3D] dark:text-white font-bold'
+              }`}
+            >
+              <span className="font-display text-sm sm:text-base">{inn2Short}</span>
+              {match.innings2 ? (
+                <div className="flex items-baseline gap-2 font-mono tabular-nums">
+                  <span className="text-sm sm:text-base">
+                    {match.innings2.runs}/{match.innings2.wickets}
+                  </span>
+                  <span className="text-xs font-normal opacity-80">
+                    {formatOvers(match.innings2.legalBalls)} overs
+                  </span>
+                </div>
+              ) : (
+                <span className="text-xs font-normal text-slate-400 dark:text-slate-500">
+                  Did not bat
+                </span>
+              )}
+            </div>
+          </div>
+
+          {syncNotice && (
+            <p className="text-xs text-amber-700 dark:text-amber-300 font-medium">
+              {syncNotice}
+            </p>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={onContinue}
+              className="min-h-[44px] px-4 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#0A1D3D] dark:text-slate-100 text-sm font-semibold rounded-xl transition-colors whitespace-nowrap"
+            >
+              Continue
+            </button>
+            <button
+              type="button"
+              onClick={onViewScorecard}
+              className="min-h-[44px] px-4 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+            >
+              <ClipboardList className="w-4 h-4 shrink-0" />
+              <span>View Scorecard</span>
+            </button>
+          </div>
+        </div>
+      </motion.div>
+    </div>
+  );
+}

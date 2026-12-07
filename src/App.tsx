@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import { ArrowLeft, Pencil } from 'lucide-react';
+import { ArrowLeft, Pencil, PlusCircle } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { AuthGateModal } from './components/AuthGateModal';
 import { EditMatchModal } from './components/EditMatchModal';
 import { LiveScoreTab } from './components/LiveScoreTab';
+import { MatchCardList } from './components/MatchCardList';
+import { MatchCompletedModal } from './components/MatchCompletedModal';
 import { MatchHistoryView } from './components/MatchHistoryView';
 import { NewMatchSetup } from './components/NewMatchSetup';
 import { ScorecardTab } from './components/ScorecardTab';
@@ -35,7 +37,7 @@ import {
   updateMatchDetails,
 } from './utils/scoringEngine';
 
-type ScoringTab = 'live' | 'scorecard';
+type ScoringTab = 'live' | 'scorecard' | 'matches';
 type ThemeMode = 'light' | 'dark';
 
 const LOCAL_MATCH_STORAGE_KEY = 'pavilion_scorer_guest_match_v1';
@@ -45,6 +47,12 @@ const SECTION_ORDER: Record<AppSection, number> = {
   new_match: 0,
   scorer: 1,
   history: 2,
+};
+
+const SCORING_TAB_ORDER: Record<ScoringTab, number> = {
+  live: 0,
+  scorecard: 1,
+  matches: 2,
 };
 
 export default function App() {
@@ -82,6 +90,7 @@ export default function App() {
   const [isSigningIn, setIsSigningIn] = useState(false);
 
   const [editModalOpen, setEditModalOpen] = useState(false);
+  const [completionModalOpen, setCompletionModalOpen] = useState(false);
 
   const [activeSection, setActiveSection] = useState<AppSection>('new_match');
   const [sectionDirection, setSectionDirection] = useState<1 | -1>(1);
@@ -106,7 +115,7 @@ export default function App() {
   const switchScoringTab = useCallback(
     (next: ScoringTab) => {
       if (next === scoringTab) return;
-      setTabDirection(next === 'scorecard' ? 1 : -1);
+      setTabDirection(SCORING_TAB_ORDER[next] >= SCORING_TAB_ORDER[scoringTab] ? 1 : -1);
       setScoringTab(next);
     },
     [scoringTab]
@@ -115,7 +124,9 @@ export default function App() {
   const [activeMatch, setActiveMatch] = useState<CricketMatch | null>(() => {
     try {
       const saved = localStorage.getItem(LOCAL_MATCH_STORAGE_KEY);
-      return saved ? (JSON.parse(saved) as CricketMatch) : null;
+      if (!saved) return null;
+      const parsed = JSON.parse(saved) as CricketMatch;
+      return parsed.status === 'completed' ? null : parsed;
     } catch {
       return null;
     }
@@ -514,6 +525,7 @@ export default function App() {
   const handleStartMatch = (config: NewMatchConfig) => {
     const newMatch = createNewMatch(config, user?.uid || 'local');
     setSyncNotice(null);
+    setCompletionModalOpen(false);
     setViewingArchivedMatch(null);
     activeMatchRef.current = newMatch;
     setActiveMatch(newMatch);
@@ -541,8 +553,10 @@ export default function App() {
     if (prev === next) return;
     activeMatchRef.current = next;
     setActiveMatch(next);
-    if (next.status === 'completed') {
+    if (prev.status !== 'completed' && next.status === 'completed') {
       setEditModalOpen(false);
+      setScoringTab('live');
+      setCompletionModalOpen(true);
     }
     if (user) {
       if (next.status === 'completed') {
@@ -719,9 +733,10 @@ export default function App() {
 
   const handleOpenHistoryMatch = (
     match: CricketMatch,
-    initialTab: ScoringTab
+    initialTab: 'live' | 'scorecard'
   ) => {
     setSyncNotice(null);
+    setCompletionModalOpen(false);
     if (match.status === 'completed') {
       setViewingArchivedMatch(match);
       return;
@@ -734,6 +749,47 @@ export default function App() {
     navigateSection('scorer');
   };
 
+  const handleOpenScorerMatch = (
+    match: CricketMatch,
+    initialTab: 'live' | 'scorecard'
+  ) => {
+    setSyncNotice(null);
+    setCompletionModalOpen(false);
+    setViewingArchivedMatch(null);
+    activeMatchRef.current = match;
+    setActiveMatch(match);
+    setScoringTab(initialTab);
+    setTabDirection(initialTab === 'scorecard' ? 1 : -1);
+  };
+
+  const clearCompletedLiveMatch = () => {
+    setCompletionModalOpen(false);
+    activeMatchRef.current = null;
+    setActiveMatch(null);
+    setScoringTab('live');
+    try {
+      localStorage.removeItem(LOCAL_MATCH_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleCompletionContinue = () => {
+    clearCompletedLiveMatch();
+  };
+
+  const handleCompletionViewScorecard = () => {
+    const completed = activeMatchRef.current;
+    clearCompletedLiveMatch();
+    if (completed) {
+      setViewingArchivedMatch(completed);
+      setSectionDirection(1);
+      setActiveSection('history');
+    } else {
+      navigateSection('history');
+    }
+  };
+
   const handleDeleteHistoryMatch = async (matchId: string) => {
     try {
       await deleteMatchFromFirestore(matchId);
@@ -744,25 +800,33 @@ export default function App() {
         setViewingArchivedMatch(null);
       }
       if (activeMatchRef.current?.id === matchId) {
-        activeMatchRef.current = null;
-        setActiveMatch(null);
-        localStorage.removeItem(LOCAL_MATCH_STORAGE_KEY);
+        clearCompletedLiveMatch();
       }
     } catch (err) {
       console.error('Delete match failed:', err);
     }
   };
 
-  const isLiveTab = scoringTab === 'live';
-  const activeLiveMatch =
-    activeMatch && activeMatch.status !== 'completed' ? activeMatch : null;
+  const liveMatches = [
+    ...matchesHistory.filter((m) => m.status === 'in_progress'),
+    ...(activeMatch &&
+    activeMatch.status === 'in_progress' &&
+    !matchesHistory.some((m) => m.id === activeMatch.id)
+      ? [activeMatch]
+      : []),
+  ].sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs));
+
+  const activeLiveMatch = activeMatch;
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen bg-[#F4F7FB] dark:bg-[#060C1A] text-slate-900 dark:text-slate-100 transition-colors duration-150 overflow-x-hidden">
         <TopNav
           activeSection={activeSection}
-          hasActiveMatch={Boolean(activeLiveMatch)}
+          hasActiveMatch={Boolean(
+            (activeLiveMatch && activeLiveMatch.status !== 'completed') ||
+              liveMatches.length > 0
+          )}
           user={user}
           authLoading={!authReady}
           theme={theme}
@@ -864,46 +928,81 @@ export default function App() {
 
             {activeSection === 'scorer' && !activeLiveMatch && (
               <motion.div
-                key="section-scorer-empty"
+                key="section-scorer-matches"
                 initial={{ opacity: 0, x: sectionDirection * 28 }}
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -sectionDirection * 28 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="max-w-3xl mx-auto px-4 sm:px-6 py-10"
+                className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-10 pb-24 md:pb-12 space-y-6"
               >
-                <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center">
-                  <h1 className="font-display text-2xl font-bold text-[#0A1D3D] dark:text-white">
-                    {activeMatch?.status === 'completed'
-                      ? 'Match Completed'
-                      : 'No Live Match Active'}
-                  </h1>
-                  <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
-                    {activeMatch?.status === 'completed'
-                      ? `${activeMatch.resultText}. This match has been moved to Match History.`
-                      : 'Start a new match to begin ball-by-ball scoring, or open an in-progress match from your Match History.'}
-                  </p>
-                  {syncNotice && (
-                    <p className="mt-3 text-xs text-amber-700 dark:text-amber-300 font-medium">
-                      {syncNotice}
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                  <div>
+                    <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0A1D3D] dark:text-white">
+                      Live Matches
+                    </h1>
+                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                      Select an ongoing match to resume scoring or inspect its live scorecard.
                     </p>
-                  )}
-                  <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                  </div>
+                  <div className="flex items-center gap-2.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => navigateSection('new_match')}
-                      className="min-h-[44px] px-5 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors"
+                      className="min-h-[40px] px-4 py-2 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
                     >
-                      Start a new match
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => navigateSection('history')}
-                      className="min-h-[44px] px-5 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 hover:text-[#0A1D3D] dark:hover:bg-blue-900/60 dark:hover:text-blue-100 text-slate-800 dark:text-slate-100 text-sm font-semibold rounded-xl transition-colors"
-                    >
-                      Match History
+                      <PlusCircle className="w-4 h-4" />
+                      <span>Start a new match</span>
                     </button>
                   </div>
                 </div>
+
+                {syncNotice && (
+                  <p className="text-xs text-amber-700 dark:text-amber-300 font-medium">
+                    {syncNotice}
+                  </p>
+                )}
+
+                {historyLoading && liveMatches.length === 0 ? (
+                  <div className="space-y-3">
+                    {[1, 2].map((n) => (
+                      <div
+                        key={n}
+                        className="h-28 bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 animate-pulse"
+                      />
+                    ))}
+                  </div>
+                ) : liveMatches.length > 0 ? (
+                  <MatchCardList
+                    matches={liveMatches}
+                    onOpenMatch={handleOpenScorerMatch}
+                    onDeleteMatch={user ? handleDeleteHistoryMatch : undefined}
+                  />
+                ) : (
+                  <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 sm:p-10 text-center">
+                    <h2 className="font-display text-xl font-bold text-[#0A1D3D] dark:text-white">
+                      No Live Matches Ongoing
+                    </h2>
+                    <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
+                      Start a new match to begin ball-by-ball scoring, or inspect completed matches in your Match History.
+                    </p>
+                    <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => navigateSection('new_match')}
+                        className="min-h-[44px] px-5 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors"
+                      >
+                        Start a new match
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigateSection('history')}
+                        className="min-h-[44px] px-5 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 hover:text-[#0A1D3D] dark:hover:bg-blue-900/60 dark:hover:text-blue-100 text-slate-800 dark:text-slate-100 text-sm font-semibold rounded-xl transition-colors"
+                      >
+                        Match History
+                      </button>
+                    </div>
+                  </div>
+                )}
               </motion.div>
             )}
 
@@ -916,7 +1015,7 @@ export default function App() {
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 className="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-6 pb-10 space-y-5 sm:space-y-6"
               >
-                {/* Match Context Header — unified vibrant Navy theme across Live Score & Scorecard */}
+                {/* Match Context Header — unified vibrant Navy theme across Live Score, Scorecard & Live Matches */}
                 <div className="border rounded-2xl p-5 sm:p-6 space-y-5 text-white bg-[#0A1D3D] border-[#163366] transition-colors duration-200">
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>
@@ -933,7 +1032,11 @@ export default function App() {
                           </>
                         )}
                         <span aria-hidden="true">·</span>
-                        <span>Scoring Live</span>
+                        <span>
+                          {activeLiveMatch.status === 'completed'
+                            ? 'Final'
+                            : 'Scoring Live'}
+                        </span>
                       </div>
                       <h1 className="mt-1 font-display text-xl sm:text-2xl font-bold text-white">
                         {activeLiveMatch.title}
@@ -952,7 +1055,8 @@ export default function App() {
                         </button>
                       )}
 
-                      {activeLiveMatch.currentInnings === 1 &&
+                      {activeLiveMatch.status !== 'completed' &&
+                        activeLiveMatch.currentInnings === 1 &&
                         !activeLiveMatch.innings1.isCompleted && (
                           <button
                             type="button"
@@ -963,22 +1067,26 @@ export default function App() {
                           </button>
                         )}
 
-                      <button
-                        type="button"
-                        onClick={() => setEditModalOpen(true)}
-                        className="min-h-[40px] px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-medium rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                        <span>Edit Match</span>
-                      </button>
+                      {activeLiveMatch.status !== 'completed' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setEditModalOpen(true)}
+                            className="min-h-[40px] px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-medium rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            <span>Edit Match</span>
+                          </button>
 
-                      <button
-                        type="button"
-                        onClick={handleCompleteMatchEarly}
-                        className="min-h-[40px] px-3.5 py-2 bg-white hover:bg-blue-100 text-[#0A1D3D] text-xs font-semibold rounded-xl transition-colors whitespace-nowrap"
-                      >
-                        Finish Match
-                      </button>
+                          <button
+                            type="button"
+                            onClick={handleCompleteMatchEarly}
+                            className="min-h-[40px] px-3.5 py-2 bg-white hover:bg-blue-100 text-[#0A1D3D] text-xs font-semibold rounded-xl transition-colors whitespace-nowrap"
+                          >
+                            Finish Match
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -986,58 +1094,61 @@ export default function App() {
                     <p className="text-xs text-amber-300">{syncNotice}</p>
                   )}
 
-                  {/* Primary Two-Tab Bar with Sliding Active Pill: Live Score & Scorecard */}
+                  {/* Three-Tab Bar with Sliding Active Pill: Live Score, Scorecard & Live Matches */}
                   <div
                     role="tablist"
                     aria-label="Match Scoring Views"
-                    className="flex items-center gap-1 p-1 bg-black/30 rounded-xl w-full sm:w-fit"
+                    className="grid grid-cols-3 sm:flex items-center gap-1 p-1 bg-black/30 rounded-xl w-full sm:w-fit"
                   >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={isLiveTab}
-                      onClick={() => switchScoringTab('live')}
-                      className={`relative flex-1 sm:flex-initial min-h-[40px] px-5 py-2 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                        isLiveTab
-                          ? 'text-[#0A1D3D]'
-                          : 'text-white/75 hover:text-white'
-                      }`}
-                    >
-                      {isLiveTab && (
-                        <motion.span
-                          layoutId="scoring-tab-pill"
-                          transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                          className="absolute inset-0 bg-white rounded-lg shadow-sm"
-                        />
-                      )}
-                      <span className="relative z-10">Live Score</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={!isLiveTab}
-                      onClick={() => switchScoringTab('scorecard')}
-                      className={`relative flex-1 sm:flex-initial min-h-[40px] px-5 py-2 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                        !isLiveTab
-                          ? 'text-[#0A1D3D]'
-                          : 'text-white/75 hover:text-white'
-                      }`}
-                    >
-                      {!isLiveTab && (
-                        <motion.span
-                          layoutId="scoring-tab-pill"
-                          transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                          className="absolute inset-0 bg-white rounded-lg shadow-sm"
-                        />
-                      )}
-                      <span className="relative z-10">Scorecard</span>
-                    </button>
+                    {(
+                      [
+                        { id: 'live', label: 'Live Score', mobileLabel: 'Live Score' },
+                        { id: 'scorecard', label: 'Scorecard', mobileLabel: 'Scorecard' },
+                        {
+                          id: 'matches',
+                          label:
+                            liveMatches.length > 0
+                              ? `Live Matches (${liveMatches.length})`
+                              : 'Live Matches',
+                          mobileLabel:
+                            liveMatches.length > 0
+                              ? `Matches (${liveMatches.length})`
+                              : 'Matches',
+                        },
+                      ] as const
+                    ).map((tab) => {
+                      const isActive = scoringTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          onClick={() => switchScoringTab(tab.id)}
+                          className={`relative sm:flex-initial min-h-[40px] px-1.5 sm:px-5 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                            isActive
+                              ? 'text-[#0A1D3D]'
+                              : 'text-white/75 hover:text-white'
+                          }`}
+                        >
+                          {isActive && (
+                            <motion.span
+                              layoutId="scoring-tab-pill"
+                              transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                              className="absolute inset-0 bg-white rounded-lg shadow-sm"
+                            />
+                          )}
+                          <span className="relative z-10 sm:hidden">{tab.mobileLabel}</span>
+                          <span className="relative z-10 hidden sm:inline">{tab.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
                 {/* Active Tab Panel with Sliding Content Transition */}
                 <AnimatePresence mode="wait" initial={false}>
-                  {isLiveTab ? (
+                  {scoringTab === 'live' && (
                     <motion.div
                       key="tab-live"
                       initial={{ opacity: 0, x: tabDirection * 24 }}
@@ -1057,7 +1168,9 @@ export default function App() {
                         onNewMatch={() => navigateSection('new_match')}
                       />
                     </motion.div>
-                  ) : (
+                  )}
+
+                  {scoringTab === 'scorecard' && (
                     <motion.div
                       key="tab-scorecard"
                       initial={{ opacity: 0, x: tabDirection * 24 }}
@@ -1069,6 +1182,51 @@ export default function App() {
                         match={activeLiveMatch}
                         onEditPlayerName={handleEditPlayerName}
                       />
+                    </motion.div>
+                  )}
+
+                  {scoringTab === 'matches' && (
+                    <motion.div
+                      key="tab-live-matches"
+                      initial={{ opacity: 0, x: tabDirection * 24 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: -tabDirection * 24 }}
+                      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                      className="space-y-4"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <h2 className="font-display text-lg font-bold text-[#0A1D3D] dark:text-white">
+                            Ongoing Matches
+                          </h2>
+                          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                            Switch between live matches or start another game.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => navigateSection('new_match')}
+                          className="min-h-[40px] px-4 py-2 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto"
+                        >
+                          <PlusCircle className="w-4 h-4" />
+                          <span>Start a new match</span>
+                        </button>
+                      </div>
+
+                      {liveMatches.length > 0 ? (
+                        <MatchCardList
+                          matches={liveMatches}
+                          activeMatchId={activeLiveMatch.id}
+                          onOpenMatch={handleOpenScorerMatch}
+                          onDeleteMatch={user ? handleDeleteHistoryMatch : undefined}
+                        />
+                      ) : (
+                        <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center">
+                          <p className="text-sm text-slate-600 dark:text-slate-300">
+                            No ongoing matches right now.
+                          </p>
+                        </div>
+                      )}
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -1087,12 +1245,22 @@ export default function App() {
           onSwitchMode={(m) => setAuthModalMode(m)}
         />
 
-        {activeLiveMatch && (
+        {activeLiveMatch && activeLiveMatch.status !== 'completed' && (
           <EditMatchModal
             isOpen={editModalOpen}
             match={activeLiveMatch}
             onClose={() => setEditModalOpen(false)}
             onSave={handleSaveMatchDetails}
+          />
+        )}
+
+        {activeLiveMatch && (
+          <MatchCompletedModal
+            isOpen={completionModalOpen && activeLiveMatch.status === 'completed'}
+            match={activeLiveMatch}
+            syncNotice={syncNotice}
+            onContinue={handleCompletionContinue}
+            onViewScorecard={handleCompletionViewScorecard}
           />
         )}
       </div>

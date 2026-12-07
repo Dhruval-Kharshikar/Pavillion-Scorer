@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { User } from 'firebase/auth';
-import { LogIn, PlusCircle, Search, Trash2 } from 'lucide-react';
+import { LogIn, PlusCircle, Search } from 'lucide-react';
 import { motion } from 'motion/react';
 import { CricketMatch } from '../types/cricket';
-import { formatOvers } from '../utils/scoringEngine';
+import { MatchCardList } from './MatchCardList';
 
 interface MatchHistoryViewProps {
   user: User | null;
@@ -28,7 +28,6 @@ export function MatchHistoryView({
   const [statusFilter, setStatusFilter] = useState<'all' | 'in_progress' | 'completed'>(
     'all'
   );
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   if (!user) {
     return (
@@ -71,6 +70,8 @@ export function MatchHistoryView({
       m.title.toLowerCase().includes(q) ||
       m.teamAName.toLowerCase().includes(q) ||
       m.teamBName.toLowerCase().includes(q) ||
+      m.teamAShort.toLowerCase().includes(q) ||
+      m.teamBShort.toLowerCase().includes(q) ||
       m.venue.toLowerCase().includes(q)
     );
   });
@@ -175,124 +176,11 @@ export function MatchHistoryView({
 
       {/* Match List */}
       {!loading && filteredMatches.length > 0 && (
-        <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-200 dark:divide-slate-800 overflow-hidden">
-          {filteredMatches.map((m) => {
-            const dateStr = new Date(m.updatedAtMs || m.createdAtMs).toLocaleDateString(
-              undefined,
-              { month: 'short', day: 'numeric', year: 'numeric' }
-            );
-            return (
-              <div
-                key={m.id}
-                className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5 hover:bg-blue-50/45 dark:hover:bg-slate-800/70 transition-colors"
-              >
-                <div className="space-y-2">
-                  {/* Unboxed Metadata Line */}
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                    <span className="font-semibold text-[#0A1D3D] dark:text-blue-300">
-                      {m.status === 'completed' ? 'Completed' : 'In Progress'}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>{m.format}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{m.oversLimit} Overs</span>
-                    {m.venue && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{m.venue}</span>
-                      </>
-                    )}
-                    <span aria-hidden="true">·</span>
-                    <span>{dateStr}</span>
-                  </div>
-
-                  {/* Team Scores */}
-                  <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
-                    <div className="flex items-baseline gap-2.5">
-                      <span className="font-display text-base font-bold text-[#0A1D3D] dark:text-white">
-                        {m.innings1.battingTeam}
-                      </span>
-                      <span className="font-mono text-base font-bold text-[#0A1D3D] dark:text-white tabular-nums">
-                        {m.innings1.runs}/{m.innings1.wickets}
-                      </span>
-                      <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                        ({formatOvers(m.innings1.legalBalls)} ov)
-                      </span>
-                    </div>
-
-                    {m.innings2 && (
-                      <div className="flex items-baseline gap-2.5">
-                        <span className="text-slate-400 dark:text-slate-500 text-xs">vs</span>
-                        <span className="font-display text-base font-bold text-[#0A1D3D] dark:text-white">
-                          {m.innings2.battingTeam}
-                        </span>
-                        <span className="font-mono text-base font-bold text-[#0A1D3D] dark:text-white tabular-nums">
-                          {m.innings2.runs}/{m.innings2.wickets}
-                        </span>
-                        <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                          ({formatOvers(m.innings2.legalBalls)} ov)
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  <p className="text-sm text-slate-600 dark:text-slate-300">{m.resultText}</p>
-                </div>
-
-                {/* Actions */}
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  {m.status === 'in_progress' && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenMatch(m, 'live')}
-                      className="min-h-[40px] px-4 py-2 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-medium rounded-xl transition-colors whitespace-nowrap"
-                    >
-                      Resume Scoring
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onOpenMatch(m, 'scorecard')}
-                    className="min-h-[40px] px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 hover:text-[#0A1D3D] dark:hover:bg-blue-900/60 dark:hover:text-blue-100 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-medium rounded-xl transition-colors whitespace-nowrap"
-                  >
-                    View Scorecard
-                  </button>
-
-                  {confirmDeleteId === m.id ? (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onDeleteMatch(m.id);
-                          setConfirmDeleteId(null);
-                        }}
-                        className="min-h-[40px] px-3 py-2 bg-red-700 hover:bg-red-600 text-white text-xs font-medium rounded-xl transition-colors whitespace-nowrap"
-                      >
-                        Confirm Delete
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="min-h-[40px] px-3 py-2 bg-white dark:bg-[#070E20] border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      aria-label={`Delete ${m.title}`}
-                      onClick={() => setConfirmDeleteId(m.id)}
-                      className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/60 rounded-xl transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <MatchCardList
+          matches={filteredMatches}
+          onOpenMatch={onOpenMatch}
+          onDeleteMatch={onDeleteMatch}
+        />
       )}
     </div>
   );

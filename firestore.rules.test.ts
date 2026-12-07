@@ -56,11 +56,10 @@ export const DIRTY_DOZEN_PAYLOADS = [
   },
   {
     id: 7,
-    name: 'Shadow / Ghost Field Injection',
+    name: 'User Profile Delete Attempt',
     auth: { uid: 'user_a', token: { email_verified: true } },
-    operation: 'create',
-    path: '/matches/match_1',
-    payload: { ownerId: 'user_a', isAdmin: true },
+    operation: 'delete',
+    path: '/users/user_a',
     expected: 'PERMISSION_DENIED',
   },
   {
@@ -69,12 +68,12 @@ export const DIRTY_DOZEN_PAYLOADS = [
     auth: { uid: 'user_a', token: { email_verified: true } },
     operation: 'create',
     path: '/matches/bad$id!!',
-    payload: { ownerId: 'user_a' },
+    payload: { ownerId: 'user_a', title: 'Bad ID' },
     expected: 'PERMISSION_DENIED',
   },
   {
     id: 9,
-    name: 'Oversized String Exhaustion',
+    name: 'Oversized Title Exhaustion on Create',
     auth: { uid: 'user_a', token: { email_verified: true } },
     operation: 'create',
     path: '/matches/match_1',
@@ -87,7 +86,7 @@ export const DIRTY_DOZEN_PAYLOADS = [
     auth: { uid: 'user_a', token: { email_verified: true } },
     operation: 'create',
     path: '/matches/match_1',
-    payload: { ownerId: 'user_a', createdAt: '2020-01-01T00:00:00Z' },
+    payload: { ownerId: 'user_a', title: 'Test', createdAt: '2020-01-01T00:00:00Z' },
     expected: 'PERMISSION_DENIED',
   },
   {

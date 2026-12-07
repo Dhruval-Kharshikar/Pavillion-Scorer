@@ -105,14 +105,7 @@ export function NewMatchSetup({
     }
   };
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-
-    if (activeStep !== 'players') {
-      handleNextStep();
-      return;
-    }
-
+  const handleStartMatchClick = () => {
     if (!teamAName.trim() || !teamBName.trim()) {
       goToStep('teams');
       showError('Please enter names for both Team A and Team B.');
@@ -153,6 +146,17 @@ export function NewMatchSetup({
       opener2Name: opener2Name.trim() || 'Opener 2',
       openingBowlerName: openingBowlerName.trim() || 'Opening Bowler',
     });
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+
+    if (activeStep !== 'players') {
+      handleNextStep();
+      return;
+    }
+
+    handleStartMatchClick();
   };
 
   const tossWinnerDisplay =
@@ -694,6 +698,7 @@ export function NewMatchSetup({
 
               {activeStep !== 'players' ? (
                 <button
+                  key="btn-next-step"
                   type="button"
                   onClick={handleNextStep}
                   className="min-h-[44px] px-5 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
@@ -703,7 +708,9 @@ export function NewMatchSetup({
                 </button>
               ) : (
                 <button
-                  type="submit"
+                  key="btn-start-match"
+                  type="button"
+                  onClick={handleStartMatchClick}
                   className="min-h-[44px] px-6 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
                 >
                   <span>Start Match</span>
