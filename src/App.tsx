@@ -129,6 +129,8 @@ export default function App() {
 
   const [viewingArchivedMatch, setViewingArchivedMatch] =
     useState<CricketMatch | null>(null);
+  const [archivedTab, setArchivedTab] = useState<'live' | 'scorecard'>('scorecard');
+  const [archivedTabDirection, setArchivedTabDirection] = useState<1 | -1>(1);
 
   const navigateSection = useCallback(
     (next: AppSection) => {
@@ -160,6 +162,17 @@ export default function App() {
       setSpectatorTab(next);
     },
     [spectatorTab]
+  );
+
+  const switchArchivedTab = useCallback(
+    (next: 'live' | 'scorecard') => {
+      if (next === archivedTab) return;
+      setArchivedTabDirection(
+        SPECTATOR_TAB_ORDER[next] >= SPECTATOR_TAB_ORDER[archivedTab] ? 1 : -1
+      );
+      setArchivedTab(next);
+    },
+    [archivedTab]
   );
 
   const enterSpectatorView = useCallback((matchId: string) => {
@@ -819,6 +832,8 @@ export default function App() {
     setSyncNotice(null);
     setCompletionModalOpen(false);
     if (match.status === 'completed') {
+      setArchivedTab(initialTab);
+      setArchivedTabDirection(initialTab === 'scorecard' ? 1 : -1);
       setViewingArchivedMatch(match);
       return;
     }
@@ -863,6 +878,8 @@ export default function App() {
     const completed = activeMatchRef.current;
     clearCompletedLiveMatch();
     if (completed) {
+      setArchivedTab('scorecard');
+      setArchivedTabDirection(1);
       setViewingArchivedMatch(completed);
       setSectionDirection(1);
       setActiveSection('history');
@@ -1181,12 +1198,14 @@ export default function App() {
               >
                 {viewingArchivedMatch ? (
                   <div className="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-6 pb-10 space-y-5 sm:space-y-6">
-                    <div className="border rounded-2xl p-5 sm:p-6 text-white bg-[#0A1D3D] border-[#163366]">
+                    <div className="border rounded-2xl p-5 sm:p-6 space-y-5 text-white bg-[#0A1D3D] border-[#163366]">
                       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                         <div>
                           <div className="flex flex-wrap items-center gap-2 text-xs text-blue-100/80">
                             <span className="font-semibold text-white">
-                              {viewingArchivedMatch.format}
+                              {viewingArchivedMatch.format === 'CUSTOM'
+                                ? 'Custom'
+                                : viewingArchivedMatch.format}
                             </span>
                             <span aria-hidden="true">·</span>
                             <span>{viewingArchivedMatch.oversLimit} Overs</span>
@@ -1226,8 +1245,79 @@ export default function App() {
                           </button>
                         </div>
                       </div>
+
+                      <div
+                        role="tablist"
+                        aria-label="Completed Match Views"
+                        className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-black/30 rounded-xl w-full sm:w-fit"
+                      >
+                        {(
+                          [
+                            { id: 'live', label: 'Live Score' },
+                            { id: 'scorecard', label: 'Scorecard' },
+                          ] as const
+                        ).map((tab) => {
+                          const isActive = archivedTab === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={isActive}
+                              onClick={() => switchArchivedTab(tab.id)}
+                              className={`relative sm:flex-initial min-h-[40px] px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                                isActive
+                                  ? 'text-[#0A1D3D]'
+                                  : 'text-white/75 hover:text-white'
+                              }`}
+                            >
+                              {isActive && (
+                                <motion.span
+                                  layoutId="archived-tab-pill"
+                                  transition={{
+                                    type: 'spring',
+                                    stiffness: 460,
+                                    damping: 36,
+                                  }}
+                                  className="absolute inset-0 bg-white rounded-lg shadow-sm"
+                                />
+                              )}
+                              <span className="relative z-10">{tab.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <ScorecardTab match={viewingArchivedMatch} />
+
+                    <AnimatePresence mode="wait" initial={false}>
+                      {archivedTab === 'live' && (
+                        <motion.div
+                          key="archived-live"
+                          initial={{ opacity: 0, x: archivedTabDirection * 24 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          exit={{ opacity: 0, x: -archivedTabDirection * 24 }}
+                          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                        >
+                          <LiveScoreTab
+                            match={viewingArchivedMatch}
+                            readOnly
+                            onViewScorecard={() => switchArchivedTab('scorecard')}
+                          />
+                        </motion.div>
+                      )}
+
+                      {archivedTab === 'scorecard' && (
+                        <motion.div
+                          key="archived-scorecard"
+                          initial={{ opacity: 0, x: archivedTabDirection * 24 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          exit={{ opacity: 0, x: -archivedTabDirection * 24 }}
+                          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                        >
+                          <ScorecardTab match={viewingArchivedMatch} />
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
                 ) : (
                   <MatchHistoryView
