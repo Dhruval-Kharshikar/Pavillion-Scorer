@@ -8,6 +8,7 @@ import { LiveScoreTab } from './components/LiveScoreTab';
 import { MatchCardList } from './components/MatchCardList';
 import { MatchCompletedModal } from './components/MatchCompletedModal';
 import { MatchHistoryView } from './components/MatchHistoryView';
+import { MatchSummaryTab } from './components/MatchSummaryTab';
 import { NewMatchSetup } from './components/NewMatchSetup';
 import { ScorecardTab } from './components/ScorecardTab';
 import { ShareMatchModal } from './components/ShareMatchModal';
@@ -42,6 +43,7 @@ import {
 
 type ScoringTab = 'live' | 'scorecard' | 'matches';
 type SpectatorTab = 'live' | 'scorecard';
+type ArchivedTab = 'summary' | 'scorecard';
 type ThemeMode = 'light' | 'dark';
 
 const LOCAL_MATCH_STORAGE_KEY = 'pavilion_scorer_guest_match_v1';
@@ -68,6 +70,11 @@ const SCORING_TAB_ORDER: Record<ScoringTab, number> = {
 
 const SPECTATOR_TAB_ORDER: Record<SpectatorTab, number> = {
   live: 0,
+  scorecard: 1,
+};
+
+const ARCHIVED_TAB_ORDER: Record<ArchivedTab, number> = {
+  summary: 0,
   scorecard: 1,
 };
 
@@ -129,7 +136,7 @@ export default function App() {
 
   const [viewingArchivedMatch, setViewingArchivedMatch] =
     useState<CricketMatch | null>(null);
-  const [archivedTab, setArchivedTab] = useState<'live' | 'scorecard'>('scorecard');
+  const [archivedTab, setArchivedTab] = useState<ArchivedTab>('summary');
   const [archivedTabDirection, setArchivedTabDirection] = useState<1 | -1>(1);
 
   const navigateSection = useCallback(
@@ -165,10 +172,10 @@ export default function App() {
   );
 
   const switchArchivedTab = useCallback(
-    (next: 'live' | 'scorecard') => {
+    (next: ArchivedTab) => {
       if (next === archivedTab) return;
       setArchivedTabDirection(
-        SPECTATOR_TAB_ORDER[next] >= SPECTATOR_TAB_ORDER[archivedTab] ? 1 : -1
+        ARCHIVED_TAB_ORDER[next] >= ARCHIVED_TAB_ORDER[archivedTab] ? 1 : -1
       );
       setArchivedTab(next);
     },
@@ -832,8 +839,9 @@ export default function App() {
     setSyncNotice(null);
     setCompletionModalOpen(false);
     if (match.status === 'completed') {
-      setArchivedTab(initialTab);
-      setArchivedTabDirection(initialTab === 'scorecard' ? 1 : -1);
+      const mappedArchived: ArchivedTab = initialTab === 'scorecard' ? 'scorecard' : 'summary';
+      setArchivedTab(mappedArchived);
+      setArchivedTabDirection(mappedArchived === 'scorecard' ? 1 : -1);
       setViewingArchivedMatch(match);
       return;
     }
@@ -1253,7 +1261,7 @@ export default function App() {
                       >
                         {(
                           [
-                            { id: 'live', label: 'Live Score' },
+                            { id: 'summary', label: 'Match Summary' },
                             { id: 'scorecard', label: 'Scorecard' },
                           ] as const
                         ).map((tab) => {
@@ -1290,18 +1298,18 @@ export default function App() {
                     </div>
 
                     <AnimatePresence mode="wait" initial={false}>
-                      {archivedTab === 'live' && (
+                      {archivedTab === 'summary' && (
                         <motion.div
-                          key="archived-live"
+                          key="archived-summary"
                           initial={{ opacity: 0, x: archivedTabDirection * 24 }}
                           animate={{ opacity: 1, x: 0 }}
                           exit={{ opacity: 0, x: -archivedTabDirection * 24 }}
                           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                         >
-                          <LiveScoreTab
+                          <MatchSummaryTab
                             match={viewingArchivedMatch}
-                            readOnly
                             onViewScorecard={() => switchArchivedTab('scorecard')}
+                            onNewMatch={() => navigateSection('new_match')}
                           />
                         </motion.div>
                       )}
