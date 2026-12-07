@@ -127,6 +127,7 @@ export default function App() {
 
   const activeMatchRef = useRef<CricketMatch | null>(activeMatch);
   const cloudMatchIdsRef = useRef<Set<string>>(new Set());
+  const pendingCreatedIdsRef = useRef<Set<string>>(new Set());
   const lockedCloudIdsRef = useRef<Set<string>>(new Set());
   const legacyMismatchIdsRef = useRef<Set<string>>(new Set());
   const historyLoadedRef = useRef(false);
@@ -151,6 +152,7 @@ export default function App() {
       } else {
         setMatchesHistory([]);
         cloudMatchIdsRef.current.clear();
+        pendingCreatedIdsRef.current.clear();
         lockedCloudIdsRef.current.clear();
         legacyMismatchIdsRef.current.clear();
         historyLoadedRef.current = false;
@@ -170,8 +172,10 @@ export default function App() {
         const locked = new Set<string>();
         items.forEach((m) => {
           ids.add(m.id);
+          pendingCreatedIdsRef.current.delete(m.id);
           if (m.status === 'completed') locked.add(m.id);
         });
+        pendingCreatedIdsRef.current.forEach((id) => ids.add(id));
         cloudMatchIdsRef.current = ids;
         locked.forEach((id) => lockedCloudIdsRef.current.add(id));
         legacyMismatchIdsRef.current = schemaMismatchIds;
@@ -216,11 +220,25 @@ export default function App() {
 
       const executeSave = async () => {
         const runWrite = async () => {
+          if (lockedCloudIdsRef.current.has(matchToSave.id)) return;
           try {
             if (legacyMismatchIdsRef.current.has(matchToSave.id)) {
-              await migrateMatchInFirestore(matchToSave, user.uid);
+              const replacementId = makeId('match');
+              const migrated = await migrateMatchInFirestore(
+                matchToSave,
+                user.uid,
+                replacementId
+              );
               legacyMismatchIdsRef.current.delete(matchToSave.id);
-              cloudMatchIdsRef.current.add(matchToSave.id);
+              lockedCloudIdsRef.current.add(matchToSave.id);
+              pendingCreatedIdsRef.current.add(replacementId);
+              cloudMatchIdsRef.current.add(replacementId);
+              if (isCompleting) {
+                lockedCloudIdsRef.current.add(replacementId);
+              }
+              setActiveMatch((prev) =>
+                prev && prev.id === matchToSave.id ? migrated : prev
+              );
             } else if (!cloudMatchIdsRef.current.has(matchToSave.id)) {
               const cloudState =
                 !historyLoadedRef.current || cloudMatchIdsRef.current.size >= 100
@@ -235,8 +253,12 @@ export default function App() {
                     ownerId: user.uid,
                   };
                   await createMatchInFirestore(forked, user.uid);
+                  pendingCreatedIdsRef.current.add(forkedId);
                   cloudMatchIdsRef.current.add(forkedId);
                   lockedCloudIdsRef.current.add(matchToSave.id);
+                  if (isCompleting) {
+                    lockedCloudIdsRef.current.add(forkedId);
+                  }
                   setActiveMatch((prev) =>
                     prev && prev.id === matchToSave.id ? forked : prev
                   );
@@ -246,15 +268,31 @@ export default function App() {
                 cloudMatchIdsRef.current.add(matchToSave.id);
                 if (cloudState.status === 'completed') {
                   lockedCloudIdsRef.current.add(matchToSave.id);
+                  setSyncNotice(null);
                   return;
                 }
                 if (cloudState.hasSchemaMismatch) {
-                  await migrateMatchInFirestore(matchToSave, user.uid);
+                  const replacementId = makeId('match');
+                  const migrated = await migrateMatchInFirestore(
+                    matchToSave,
+                    user.uid,
+                    replacementId
+                  );
+                  lockedCloudIdsRef.current.add(matchToSave.id);
+                  pendingCreatedIdsRef.current.add(replacementId);
+                  cloudMatchIdsRef.current.add(replacementId);
+                  if (isCompleting) {
+                    lockedCloudIdsRef.current.add(replacementId);
+                  }
+                  setActiveMatch((prev) =>
+                    prev && prev.id === matchToSave.id ? migrated : prev
+                  );
                 } else {
                   await updateMatchInFirestore(matchToSave, isCompleting, includeMetadata);
                 }
               } else {
                 await createMatchInFirestore(matchToSave, user.uid);
+                pendingCreatedIdsRef.current.add(matchToSave.id);
                 cloudMatchIdsRef.current.add(matchToSave.id);
               }
             } else {
@@ -265,8 +303,31 @@ export default function App() {
             }
             setSyncNotice(null);
           } catch (err) {
-            const msg = err instanceof Error ? err.message : '';
+            const msg = err instanceof Error ? err.message : String(err);
+            const isNotFound =
+              msg.includes('No document to update') || msg.includes('not-found');
+
+            if (isNotFound) {
+              try {
+                await createMatchInFirestore(matchToSave, user.uid);
+                pendingCreatedIdsRef.current.add(matchToSave.id);
+                cloudMatchIdsRef.current.add(matchToSave.id);
+                if (isCompleting) {
+                  lockedCloudIdsRef.current.add(matchToSave.id);
+                }
+                setSyncNotice(null);
+                return;
+              } catch (recreateErr) {
+                console.error('Cloud recreate after not-found error:', recreateErr);
+              }
+            }
+
             if (msg.includes('Missing or insufficient permissions')) {
+              try {
+                await user.getIdToken(true);
+              } catch {
+                // Ignore token refresh errors and proceed with cloud state recovery
+              }
               const cloudState = await getMatchCloudState(matchToSave.id);
               if (cloudState.exists && cloudState.accessible && cloudState.status === 'completed') {
                 lockedCloudIdsRef.current.add(matchToSave.id);
@@ -276,6 +337,7 @@ export default function App() {
               if (!cloudState.exists && cloudState.accessible) {
                 try {
                   await createMatchInFirestore(matchToSave, user.uid);
+                  pendingCreatedIdsRef.current.add(matchToSave.id);
                   cloudMatchIdsRef.current.add(matchToSave.id);
                   if (isCompleting) {
                     lockedCloudIdsRef.current.add(matchToSave.id);
@@ -287,17 +349,41 @@ export default function App() {
                 }
               }
               if (cloudState.exists && cloudState.accessible) {
-                try {
-                  await migrateMatchInFirestore(matchToSave, user.uid);
-                  legacyMismatchIdsRef.current.delete(matchToSave.id);
-                  cloudMatchIdsRef.current.add(matchToSave.id);
-                  if (isCompleting) {
-                    lockedCloudIdsRef.current.add(matchToSave.id);
+                if (!cloudState.hasSchemaMismatch) {
+                  try {
+                    await updateMatchInFirestore(matchToSave, isCompleting, includeMetadata);
+                    cloudMatchIdsRef.current.add(matchToSave.id);
+                    if (isCompleting) {
+                      lockedCloudIdsRef.current.add(matchToSave.id);
+                    }
+                    setSyncNotice(null);
+                    return;
+                  } catch (retryUpdateErr) {
+                    console.error('Cloud retry update error:', retryUpdateErr);
                   }
-                  setSyncNotice(null);
-                  return;
-                } catch (migrateErr) {
-                  console.error('Cloud migration error:', migrateErr);
+                } else {
+                  try {
+                    const replacementId = makeId('match');
+                    const migrated = await migrateMatchInFirestore(
+                      matchToSave,
+                      user.uid,
+                      replacementId
+                    );
+                    legacyMismatchIdsRef.current.delete(matchToSave.id);
+                    lockedCloudIdsRef.current.add(matchToSave.id);
+                    pendingCreatedIdsRef.current.add(replacementId);
+                    cloudMatchIdsRef.current.add(replacementId);
+                    if (isCompleting) {
+                      lockedCloudIdsRef.current.add(replacementId);
+                    }
+                    setActiveMatch((prev) =>
+                      prev && prev.id === matchToSave.id ? migrated : prev
+                    );
+                    setSyncNotice(null);
+                    return;
+                  } catch (migrateErr) {
+                    console.error('Cloud migration error:', migrateErr);
+                  }
                 }
               }
               if (cloudState.exists && !cloudState.accessible) {
@@ -309,8 +395,12 @@ export default function App() {
                     ownerId: user.uid,
                   };
                   await createMatchInFirestore(forked, user.uid);
+                  pendingCreatedIdsRef.current.add(forkedId);
                   cloudMatchIdsRef.current.add(forkedId);
                   lockedCloudIdsRef.current.add(matchToSave.id);
+                  if (isCompleting) {
+                    lockedCloudIdsRef.current.add(forkedId);
+                  }
                   setActiveMatch((prev) =>
                     prev && prev.id === matchToSave.id ? forked : prev
                   );
@@ -322,7 +412,36 @@ export default function App() {
               }
             }
             console.error('Cloud save error:', err);
-            setSyncNotice('Could not sync latest ball to cloud.');
+            let opLabel = '';
+            try {
+              const parsed = JSON.parse(msg) as { operationType?: string };
+              if (parsed?.operationType) opLabel = ` (${parsed.operationType})`;
+            } catch {
+              // Ignore non-JSON error messages
+            }
+            if (msg.includes('Quota exceeded') || msg.includes('resource-exhausted')) {
+              setSyncNotice(
+                'Cloud sync paused: daily Firestore quota exceeded. Your match is saved locally.'
+              );
+            } else if (
+              msg.includes('client is offline') ||
+              msg.includes('unavailable') ||
+              msg.includes('network')
+            ) {
+              setSyncNotice(
+                'Unable to reach cloud sync right now. Check your connection; your match is saved locally.'
+              );
+            } else if (msg.includes('Missing or insufficient permissions')) {
+              setSyncNotice(
+                `Cloud sync permission denied${opLabel}. Please sign out and sign back in to refresh your session.`
+              );
+            } else {
+              setSyncNotice(
+                isCompleting
+                  ? 'Match completed locally, but could not sync final result to cloud.'
+                  : 'Could not sync latest ball to cloud.'
+              );
+            }
           }
         };
 
@@ -394,6 +513,7 @@ export default function App() {
 
   const handleStartMatch = (config: NewMatchConfig) => {
     const newMatch = createNewMatch(config, user?.uid || 'local');
+    setSyncNotice(null);
     setViewingArchivedMatch(null);
     activeMatchRef.current = newMatch;
     setActiveMatch(newMatch);
@@ -601,6 +721,7 @@ export default function App() {
     match: CricketMatch,
     initialTab: ScoringTab
   ) => {
+    setSyncNotice(null);
     if (match.status === 'completed') {
       setViewingArchivedMatch(match);
       return;
@@ -616,6 +737,7 @@ export default function App() {
   const handleDeleteHistoryMatch = async (matchId: string) => {
     try {
       await deleteMatchFromFirestore(matchId);
+      pendingCreatedIdsRef.current.delete(matchId);
       cloudMatchIdsRef.current.delete(matchId);
       lockedCloudIdsRef.current.delete(matchId);
       if (viewingArchivedMatch?.id === matchId) {
@@ -760,6 +882,11 @@ export default function App() {
                       ? `${activeMatch.resultText}. This match has been moved to Match History.`
                       : 'Start a new match to begin ball-by-ball scoring, or open an in-progress match from your Match History.'}
                   </p>
+                  {syncNotice && (
+                    <p className="mt-3 text-xs text-amber-700 dark:text-amber-300 font-medium">
+                      {syncNotice}
+                    </p>
+                  )}
                   <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                     <button
                       type="button"

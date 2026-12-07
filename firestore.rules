@@ -29,83 +29,81 @@ service cloud.firestore {
 
     // Validation Blueprint: UserProfile
     function isValidUserProfile(data) {
-      return data.keys().hasAll(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+      let uid = data.uid;
+      let dn = data.displayName;
+      let em = data.email;
+      let ph = data.photoURL;
+      return data is map
         && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
-        && data.uid is string
-        && isValidId(data.uid)
-        && data.uid == request.auth.uid
-        && data.displayName is string
-        && data.displayName.size() >= 1
-        && data.displayName.size() <= 80
-        && data.email is string
-        && data.email.size() >= 3
-        && data.email.size() <= 160
-        && data.photoURL is string
-        && data.photoURL.size() <= 500
+        && uid is string && isValidId(uid) && uid == request.auth.uid
+        && dn is string && dn.size() >= 1 && dn.size() <= 80
+        && em is string && em.size() >= 3 && em.size() <= 160
+        && ph is string && ph.size() <= 500
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     // Validation Blueprint: Innings Snapshot
-    function isValidInnings(inn) {
-      return inn is map
-        && inn.keys().hasAll([
+    function isValidInningsBody(inn) {
+      let bt = inn.battingTeam;
+      let bw = inn.bowlingTeam;
+      let r = inn.runs;
+      let w = inn.wickets;
+      let lb = inn.legalBalls;
+      let ex = inn.extras;
+      let bat = inn.batters;
+      let bowl = inn.bowlers;
+      let fow = inn.fallOfWickets;
+      let bls = inn.balls;
+      return inn.keys().hasOnly([
           'battingTeam', 'bowlingTeam', 'runs', 'wickets', 'legalBalls',
           'extras', 'batters', 'bowlers', 'fallOfWickets', 'balls',
           'strikerId', 'nonStrikerId', 'bowlerId', 'isCompleted'
         ])
-        && inn.keys().hasOnly([
-          'battingTeam', 'bowlingTeam', 'runs', 'wickets', 'legalBalls',
-          'extras', 'batters', 'bowlers', 'fallOfWickets', 'balls',
-          'strikerId', 'nonStrikerId', 'bowlerId', 'isCompleted'
-        ])
-        && inn.battingTeam is string && inn.battingTeam.size() >= 1 && inn.battingTeam.size() <= 60
-        && inn.bowlingTeam is string && inn.bowlingTeam.size() >= 1 && inn.bowlingTeam.size() <= 60
-        && inn.runs is int && inn.runs >= 0 && inn.runs <= 5000
-        && inn.wickets is int && inn.wickets >= 0 && inn.wickets <= 10
-        && inn.legalBalls is int && inn.legalBalls >= 0 && inn.legalBalls <= 600
-        && inn.extras is map
-        && inn.extras.keys().hasAll(['wides', 'noBalls', 'byes', 'legByes'])
-        && inn.extras.keys().hasOnly(['wides', 'noBalls', 'byes', 'legByes'])
-        && inn.extras.wides is int && inn.extras.wides >= 0 && inn.extras.wides <= 500
-        && inn.extras.noBalls is int && inn.extras.noBalls >= 0 && inn.extras.noBalls <= 500
-        && inn.extras.byes is int && inn.extras.byes >= 0 && inn.extras.byes <= 500
-        && inn.extras.legByes is int && inn.extras.legByes >= 0 && inn.extras.legByes <= 500
-        && inn.batters is list && inn.batters.size() <= 25
-        && (inn.batters.size() == 0 || inn.batters[0] is map)
-        && inn.bowlers is list && inn.bowlers.size() <= 25
-        && (inn.bowlers.size() == 0 || inn.bowlers[0] is map)
-        && inn.fallOfWickets is list && inn.fallOfWickets.size() <= 15
-        && (inn.fallOfWickets.size() == 0 || inn.fallOfWickets[0] is map)
-        && inn.balls is list && inn.balls.size() <= 1000
-        && (inn.balls.size() == 0 || inn.balls[0] is map)
+        && bt is string && bt.size() >= 1 && bt.size() <= 60
+        && bw is string && bw.size() >= 1 && bw.size() <= 60
+        && r is int && r >= 0 && r <= 5000
+        && w is int && w >= 0 && w <= 10
+        && lb is int && lb >= 0 && lb <= 600
+        && ex is map
+        && ex.keys().hasOnly(['wides', 'noBalls', 'byes', 'legByes'])
+        && ex.wides is int && ex.wides >= 0
+        && ex.noBalls is int && ex.noBalls >= 0
+        && ex.byes is int && ex.byes >= 0
+        && ex.legByes is int && ex.legByes >= 0
+        && bat is list && bat.size() <= 25 && (bat.size() == 0 || bat[0] is map)
+        && bowl is list && bowl.size() <= 25 && (bowl.size() == 0 || bowl[0] is map)
+        && fow is list && fow.size() <= 15 && (fow.size() == 0 || fow[0] is map)
+        && bls is list && bls.size() <= 1000 && (bls.size() == 0 || bls[0] is map)
         && inn.strikerId is string && inn.strikerId.size() <= 64
         && inn.nonStrikerId is string && inn.nonStrikerId.size() <= 64
         && inn.bowlerId is string && inn.bowlerId.size() <= 64
         && inn.isCompleted is bool;
     }
 
+    function isValidInnings(inn) {
+      return inn is map && isValidInningsBody(inn);
+    }
+
     // Validation Blueprint: CricketMatch
     function isValidCricketMatch(data) {
-      return data.keys().hasAll([
-          'ownerId', 'title', 'venue', 'format', 'oversLimit',
-          'teamAName', 'teamAShort', 'teamBName', 'teamBShort',
-          'tossWinner', 'tossDecision', 'status', 'currentInnings',
-          'resultText', 'innings1', 'innings2', 'createdAt', 'updatedAt'
-        ])
+      let oid = data.ownerId;
+      let ol = data.oversLimit;
+      let ci = data.currentInnings;
+      let i2 = data.innings2;
+      return data is map
+        && ('innings2' in data)
         && data.keys().hasOnly([
           'ownerId', 'title', 'venue', 'format', 'oversLimit',
           'teamAName', 'teamAShort', 'teamBName', 'teamBShort',
           'tossWinner', 'tossDecision', 'status', 'currentInnings',
           'resultText', 'innings1', 'innings2', 'createdAt', 'updatedAt'
         ])
-        && data.ownerId is string
-        && isValidId(data.ownerId)
-        && data.ownerId == request.auth.uid
+        && oid is string && isValidId(oid) && oid == request.auth.uid
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && data.venue is string && data.venue.size() <= 120
         && data.format in ['T10', 'T20', 'ODI', 'CUSTOM']
-        && data.oversLimit is int && data.oversLimit >= 1 && data.oversLimit <= 100
+        && ol is int && ol >= 1 && ol <= 100
         && data.teamAName is string && data.teamAName.size() >= 1 && data.teamAName.size() <= 60
         && data.teamAShort is string && data.teamAShort.size() >= 1 && data.teamAShort.size() <= 10
         && data.teamBName is string && data.teamBName.size() >= 1 && data.teamBName.size() <= 60
@@ -113,12 +111,26 @@ service cloud.firestore {
         && data.tossWinner is string && data.tossWinner.size() >= 1 && data.tossWinner.size() <= 60
         && data.tossDecision in ['bat', 'bowl']
         && data.status in ['in_progress', 'completed']
-        && data.currentInnings in [1, 2]
+        && ci is int && (ci == 1 || ci == 2)
         && data.resultText is string && data.resultText.size() <= 200
         && isValidInnings(data.innings1)
-        && (data.innings2 == null || isValidInnings(data.innings2))
+        && (i2 == null || isValidInnings(i2))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidMatchUpdate(inc, ex) {
+      let diffKeys = inc.diff(ex).affectedKeys();
+      return ex.ownerId == request.auth.uid
+        && ex.status != 'completed'
+        && inc.ownerId == ex.ownerId
+        && inc.createdAt == ex.createdAt
+        && inc.updatedAt == request.time
+        && diffKeys.hasOnly([
+          'status', 'title', 'oversLimit', 'teamAName', 'teamAShort', 'teamBName', 'teamBShort', 'tossWinner',
+          'currentInnings', 'resultText', 'innings1', 'innings2', 'updatedAt'
+        ])
+        && (inc.status == 'completed' || !diffKeys.hasAny(['status']));
     }
 
     // Users Collection: Strictly private to owner, no listing
@@ -143,7 +155,7 @@ service cloud.firestore {
 
     // Matches Collection: Strictly isolated to match owner
     match /matches/{matchId} {
-      allow get: if isValidId(matchId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow get: if isValidId(matchId) && isSignedIn() && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
       allow create: if isValidId(matchId)
         && isSignedIn()
@@ -153,26 +165,7 @@ service cloud.firestore {
       allow update: if isValidId(matchId)
         && isSignedIn()
         && isValidCricketMatch(incoming())
-        && existing().ownerId == request.auth.uid
-        && existing().status != 'completed'
-        && incoming().ownerId == existing().ownerId
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && (
-          // Action: ScoreUpdate while match remains in progress
-          (incoming().status == 'in_progress'
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'oversLimit', 'teamAName', 'teamAShort', 'teamBName', 'teamBShort', 'tossWinner',
-              'currentInnings', 'resultText', 'innings1', 'innings2', 'updatedAt'
-            ]))
-          ||
-          // Action: CompleteMatch (transitions in_progress -> completed)
-          (incoming().status == 'completed'
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'title', 'oversLimit', 'teamAName', 'teamAShort', 'teamBName', 'teamBShort', 'tossWinner',
-              'currentInnings', 'resultText', 'innings1', 'innings2', 'updatedAt'
-            ]))
-        );
+        && isValidMatchUpdate(incoming(), existing());
       allow delete: if isValidId(matchId) && isSignedIn() && existing().ownerId == request.auth.uid;
     }
   }

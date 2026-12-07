@@ -182,9 +182,9 @@ function sanitizeInnings(inn: InningsData): Record<string, unknown> {
       byes: safeInt(inn.extras?.byes, 0, 500),
       legByes: safeInt(inn.extras?.legByes, 0, 500),
     },
-    batters: (inn.batters || []).slice(0, 25).map((b) => ({
-      id: b.id,
-      name: (b.name || 'Batter').slice(0, 50),
+    batters: (inn.batters || []).slice(0, 25).map((b, idx) => ({
+      id: String(b.id || `bat_${idx}`).slice(0, 64),
+      name: (b.name || 'Batter').trim().slice(0, 50) || 'Batter',
       runs: safeInt(b.runs, 0, 5000),
       balls: safeInt(b.balls, 0, 1000),
       fours: safeInt(b.fours, 0, 500),
@@ -193,9 +193,9 @@ function sanitizeInnings(inn: InningsData): Record<string, unknown> {
       dismissalText: (b.dismissalText || 'not out').slice(0, 80),
       battingOrder: safeInt(b.battingOrder, 1, 25),
     })),
-    bowlers: (inn.bowlers || []).slice(0, 25).map((b) => ({
-      id: b.id,
-      name: (b.name || 'Bowler').slice(0, 50),
+    bowlers: (inn.bowlers || []).slice(0, 25).map((b, idx) => ({
+      id: String(b.id || `bowl_${idx}`).slice(0, 64),
+      name: (b.name || 'Bowler').trim().slice(0, 50) || 'Bowler',
       legalBalls: safeInt(b.legalBalls, 0, 600),
       maidens: safeInt(b.maidens, 0, 100),
       runs: safeInt(b.runs, 0, 5000),
@@ -207,21 +207,25 @@ function sanitizeInnings(inn: InningsData): Record<string, unknown> {
       wicketNumber: safeInt(f.wicketNumber, 1, 15),
       score: safeInt(f.score, 0, 5000),
       overDisplay: String(f.overDisplay || '0.0').slice(0, 16),
-      batterName: (f.batterName || 'Batter').slice(0, 50),
+      batterName: (f.batterName || 'Batter').trim().slice(0, 50) || 'Batter',
     })),
-    balls: (inn.balls || []).slice(0, 1000).map((b) => ({
-      id: b.id,
+    balls: (inn.balls || []).slice(0, 1000).map((b, idx) => ({
+      id: String(b.id || `ball_${idx}`).slice(0, 64),
       overNumber: safeInt(b.overNumber, 0, 100),
       ballInOver: safeInt(b.ballInOver, 0, 30),
       batsmanRuns: safeInt(b.batsmanRuns, 0, 20),
-      extraType: b.extraType,
+      extraType: ['none', 'wide', 'noball', 'bye', 'legbye'].includes(String(b.extraType))
+        ? b.extraType
+        : 'none',
       extraRuns: safeInt(b.extraRuns, 0, 20),
       totalRuns: safeInt(b.totalRuns, 0, 30),
       isLegal: Boolean(b.isLegal),
       isWicket: Boolean(b.isWicket),
-      ...(b.dismissalType ? { dismissalType: b.dismissalType } : {}),
-      ...(b.dismissedBatterId ? { dismissedBatterId: b.dismissedBatterId } : {}),
-      ...(b.fielderName ? { fielderName: b.fielderName.slice(0, 40) } : {}),
+      ...(b.dismissalType ? { dismissalType: String(b.dismissalType).slice(0, 24) } : {}),
+      ...(b.dismissedBatterId
+        ? { dismissedBatterId: String(b.dismissedBatterId).slice(0, 64) }
+        : {}),
+      ...(b.fielderName ? { fielderName: String(b.fielderName).slice(0, 40) } : {}),
       strikerId: String(b.strikerId || '').slice(0, 64),
       nonStrikerId: String(b.nonStrikerId || '').slice(0, 64),
       bowlerId: String(b.bowlerId || '').slice(0, 64),
@@ -293,12 +297,57 @@ export async function getMatchCloudState(matchId: string): Promise<MatchCloudSta
   }
 }
 
+function logWriteDiagnostics(
+  operation: 'create' | 'update',
+  match: CricketMatch,
+  payload: Record<string, unknown>
+): void {
+  const summarizeInn = (inn: InningsData | null) =>
+    inn
+      ? {
+          runs: inn.runs,
+          wickets: inn.wickets,
+          legalBalls: inn.legalBalls,
+          batters: inn.batters.length,
+          bowlers: inn.bowlers.length,
+          fow: inn.fallOfWickets.length,
+          balls: inn.balls.length,
+          isCompleted: inn.isCompleted,
+        }
+      : null;
+
+  console.error('Firestore write diagnostic:', {
+    operation,
+    matchId: match.id,
+    status: match.status,
+    currentInnings: match.currentInnings,
+    oversLimit: match.oversLimit,
+    resultTextLength: (match.resultText || '').length,
+    payloadKeys: Object.keys(payload),
+    innings1: summarizeInn(match.innings1),
+    innings2: summarizeInn(match.innings2),
+  });
+}
+
 export async function migrateMatchInFirestore(
   match: CricketMatch,
-  uid: string
-): Promise<void> {
-  await deleteMatchFromFirestore(match.id);
-  await createMatchInFirestore(match, uid);
+  uid: string,
+  replacementId: string
+): Promise<CricketMatch> {
+  const migrated: CricketMatch = {
+    ...match,
+    id: replacementId,
+    ownerId: uid,
+  };
+  await createMatchInFirestore(migrated, uid);
+  if (replacementId !== match.id) {
+    try {
+      await deleteMatchFromFirestore(match.id);
+    } catch {
+      // Ignore cleanup failure; replacement document is already safely persisted
+    }
+  }
+  return migrated;
 }
 
 export async function createMatchInFirestore(
@@ -317,28 +366,31 @@ export async function createMatchInFirestore(
   const status = match.status === 'completed' ? 'completed' : 'in_progress';
   const currentInnings = match.currentInnings === 2 ? 2 : 1;
 
+  const payload = {
+    ownerId: uid,
+    title,
+    venue: String(match.venue || '').slice(0, 120),
+    format,
+    oversLimit: safeInt(match.oversLimit, 1, 100),
+    teamAName,
+    teamAShort,
+    teamBName,
+    teamBShort,
+    tossWinner,
+    tossDecision,
+    status,
+    currentInnings,
+    resultText: String(match.resultText || '').slice(0, 200),
+    innings1: sanitizeInnings(match.innings1),
+    innings2: match.innings2 ? sanitizeInnings(match.innings2) : null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
   try {
-    await setDoc(doc(db, 'matches', match.id), {
-      ownerId: uid,
-      title,
-      venue: String(match.venue || '').slice(0, 120),
-      format,
-      oversLimit: safeInt(match.oversLimit, 1, 100),
-      teamAName,
-      teamAShort,
-      teamBName,
-      teamBShort,
-      tossWinner,
-      tossDecision,
-      status,
-      currentInnings,
-      resultText: String(match.resultText || '').slice(0, 200),
-      innings1: sanitizeInnings(match.innings1),
-      innings2: match.innings2 ? sanitizeInnings(match.innings2) : null,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, 'matches', match.id), payload);
   } catch (error) {
+    logWriteDiagnostics('create', match, payload);
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
@@ -357,28 +409,30 @@ export async function updateMatchInFirestore(
   const tossWinner = (match.tossWinner || teamAName).trim().slice(0, 60) || teamAName;
   const currentInnings = match.currentInnings === 2 ? 2 : 1;
 
+  const payload: Record<string, unknown> = {
+    currentInnings,
+    resultText: String(match.resultText || '').slice(0, 200),
+    innings1: sanitizeInnings(match.innings1),
+    innings2: match.innings2 ? sanitizeInnings(match.innings2) : null,
+    updatedAt: serverTimestamp(),
+  };
+  if (includeMetadata) {
+    payload.title = title;
+    payload.oversLimit = safeInt(match.oversLimit, 1, 100);
+    payload.teamAName = teamAName;
+    payload.teamAShort = teamAShort;
+    payload.teamBName = teamBName;
+    payload.teamBShort = teamBShort;
+    payload.tossWinner = tossWinner;
+  }
+  if (isCompleting || match.status === 'completed') {
+    payload.status = 'completed';
+  }
+
   try {
-    const payload: Record<string, unknown> = {
-      currentInnings,
-      resultText: String(match.resultText || '').slice(0, 200),
-      innings1: sanitizeInnings(match.innings1),
-      innings2: match.innings2 ? sanitizeInnings(match.innings2) : null,
-      updatedAt: serverTimestamp(),
-    };
-    if (includeMetadata) {
-      payload.title = title;
-      payload.oversLimit = safeInt(match.oversLimit, 1, 100);
-      payload.teamAName = teamAName;
-      payload.teamAShort = teamAShort;
-      payload.teamBName = teamBName;
-      payload.teamBShort = teamBShort;
-      payload.tossWinner = tossWinner;
-    }
-    if (isCompleting || match.status === 'completed') {
-      payload.status = 'completed';
-    }
     await updateDoc(doc(db, 'matches', match.id), payload);
   } catch (error) {
+    logWriteDiagnostics('update', match, payload);
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -396,6 +450,39 @@ function timestampToMs(val: unknown): number {
   if (val instanceof Timestamp) return val.toMillis();
   if (typeof val === 'number') return val;
   return Date.now();
+}
+
+function normalizeInnings(raw: unknown): InningsData {
+  const inn =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Partial<InningsData>)
+      : {};
+  const ex =
+    inn.extras && typeof inn.extras === 'object'
+      ? inn.extras
+      : { wides: 0, noBalls: 0, byes: 0, legByes: 0 };
+
+  return {
+    battingTeam: String(inn.battingTeam || 'Team A'),
+    bowlingTeam: String(inn.bowlingTeam || 'Team B'),
+    runs: safeInt(inn.runs ?? 0, 0, 5000),
+    wickets: safeInt(inn.wickets ?? 0, 0, 10),
+    legalBalls: safeInt(inn.legalBalls ?? 0, 0, 600),
+    extras: {
+      wides: safeInt(ex.wides ?? 0, 0, 500),
+      noBalls: safeInt(ex.noBalls ?? 0, 0, 500),
+      byes: safeInt(ex.byes ?? 0, 0, 500),
+      legByes: safeInt(ex.legByes ?? 0, 0, 500),
+    },
+    batters: Array.isArray(inn.batters) ? inn.batters : [],
+    bowlers: Array.isArray(inn.bowlers) ? inn.bowlers : [],
+    fallOfWickets: Array.isArray(inn.fallOfWickets) ? inn.fallOfWickets : [],
+    balls: Array.isArray(inn.balls) ? inn.balls : [],
+    strikerId: String(inn.strikerId || ''),
+    nonStrikerId: String(inn.nonStrikerId || ''),
+    bowlerId: String(inn.bowlerId || ''),
+    isCompleted: Boolean(inn.isCompleted),
+  };
 }
 
 export function subscribeToUserMatches(
@@ -431,8 +518,8 @@ export function subscribeToUserMatches(
           status: d.status === 'completed' ? 'completed' : 'in_progress',
           currentInnings: d.currentInnings === 2 ? 2 : 1,
           resultText: String(d.resultText || ''),
-          innings1: d.innings1 as InningsData,
-          innings2: (d.innings2 as InningsData) || null,
+          innings1: normalizeInnings(d.innings1),
+          innings2: d.innings2 ? normalizeInnings(d.innings2) : null,
           createdAtMs: timestampToMs(d.createdAt),
           updatedAtMs: timestampToMs(d.updatedAt),
         };
