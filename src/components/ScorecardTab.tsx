@@ -179,10 +179,7 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
                     editingTarget?.role === 'batter' && editingTarget.id === batter.id;
 
                   return (
-                    <tr
-                      key={batter.id}
-                      className="hover:bg-blue-50/60 dark:hover:bg-slate-800/70 transition-colors"
-                    >
+                    <tr key={batter.id}>
                       <td className="py-2 sm:py-3 pl-3 pr-1.5 sm:px-5 font-medium text-slate-900 dark:text-white max-w-[130px] sm:max-w-none">
                         {isEditing ? (
                           <form
@@ -337,10 +334,7 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
                   const isEditing =
                     editingTarget?.role === 'bowler' && editingTarget.id === bowler.id;
                   return (
-                    <tr
-                      key={bowler.id}
-                      className="hover:bg-blue-50/60 dark:hover:bg-slate-800/70 transition-colors"
-                    >
+                    <tr key={bowler.id}>
                       <td className="py-2.5 sm:py-3 pl-3 pr-1 sm:px-5 font-medium text-slate-900 dark:text-white max-w-[130px] sm:max-w-none">
                         {isEditing ? (
                           <form

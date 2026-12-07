@@ -6,10 +6,10 @@
 export const DIRTY_DOZEN_PAYLOADS = [
   {
     id: 1,
-    name: 'Unauthenticated Match Read',
+    name: 'Unauthenticated Private Match Read',
     auth: null,
     operation: 'get',
-    path: '/matches/match_1',
+    path: '/matches/private_match_1',
     expected: 'PERMISSION_DENIED',
   },
   {
@@ -18,7 +18,7 @@ export const DIRTY_DOZEN_PAYLOADS = [
     auth: { uid: 'user_a', token: { email_verified: false } },
     operation: 'create',
     path: '/matches/match_1',
-    payload: { ownerId: 'user_a', title: 'Test Match' },
+    payload: { ownerId: 'user_a', title: 'Test Match', isShared: false },
     expected: 'PERMISSION_DENIED',
   },
   {
@@ -40,10 +40,11 @@ export const DIRTY_DOZEN_PAYLOADS = [
   },
   {
     id: 5,
-    name: 'User PII Listing',
-    auth: { uid: 'user_a', token: { email_verified: true } },
-    operation: 'list',
-    path: '/users',
+    name: 'Spectator Write Attempt on Shared Match',
+    auth: { uid: 'user_b', token: { email_verified: true } },
+    operation: 'update',
+    path: '/matches/shared_match_1',
+    payload: { resultText: 'Tampered Result' },
     expected: 'PERMISSION_DENIED',
   },
   {
@@ -100,7 +101,7 @@ export const DIRTY_DOZEN_PAYLOADS = [
   },
   {
     id: 12,
-    name: 'Terminal State Bypass',
+    name: 'Terminal State Scoring Bypass',
     auth: { uid: 'user_a', token: { email_verified: true } },
     operation: 'update',
     path: '/matches/match_completed',

@@ -64,25 +64,25 @@ export function MatchCardList({
             key={m.id}
             className={`p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-5 transition-colors ${
               isCurrentActive
-                ? 'bg-blue-50/65 dark:bg-blue-950/30 hover:bg-blue-50 dark:hover:bg-blue-950/40'
-                : 'hover:bg-blue-50/40 dark:hover:bg-slate-800/70'
+                ? 'bg-blue-50/50 dark:bg-blue-950/25 hover:bg-blue-50/75 dark:hover:bg-blue-950/35'
+                : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.03]'
             }`}
           >
             <div className="space-y-2.5 min-w-0">
-              {/* Line 1: Date · Match Mode · State */}
+              {/* Line 1: Date · Venue or Match Mode · State */}
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                 <span>{dateStr}</span>
                 <span aria-hidden="true">·</span>
                 <span className="font-medium text-slate-700 dark:text-slate-300">
-                  {m.format} ({m.oversLimit} ov)
+                  {m.venue?.trim() ? m.venue.trim() : m.format === 'CUSTOM' ? 'Custom' : m.format}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span
-                  className={
+                  className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded-md border ${
                     m.status === 'completed'
-                      ? 'font-semibold text-[#0A1D3D] dark:text-blue-300'
-                      : 'font-semibold text-emerald-700 dark:text-emerald-400'
-                  }
+                      ? 'bg-orange-50 text-orange-700 border-orange-300 dark:bg-orange-950/50 dark:text-orange-300 dark:border-orange-700/70'
+                      : 'bg-lime-50 text-lime-800 border-lime-300 dark:bg-lime-950/50 dark:text-lime-300 dark:border-lime-700/70'
+                  }`}
                 >
                   {m.status === 'completed' ? 'Completed' : 'Ongoing'}
                 </span>
@@ -177,13 +177,6 @@ export function MatchCardList({
                   }`}
                 >
                   {m.resultText}
-                </p>
-              )}
-
-              {/* Venue in smaller font size */}
-              {m.venue && (
-                <p className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
-                  {m.venue}
                 </p>
               )}
             </div>

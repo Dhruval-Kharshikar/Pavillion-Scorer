@@ -101,6 +101,7 @@ export interface CricketMatch {
   resultText: string;
   innings1: InningsData;
   innings2: InningsData | null;
+  isShared?: boolean;
   createdAtMs: number;
   updatedAtMs: number;
 }

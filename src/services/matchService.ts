@@ -43,7 +43,7 @@ const REQUIRED_MATCH_KEYS = [
   'updatedAt',
 ] as const;
 
-const ALLOWED_MATCH_KEYS = new Set<string>(REQUIRED_MATCH_KEYS);
+const ALLOWED_MATCH_KEYS = new Set<string>([...REQUIRED_MATCH_KEYS, 'isShared']);
 
 const REQUIRED_INNINGS_KEYS = [
   'battingTeam',
@@ -134,6 +134,9 @@ function hasLegacySchemaDrift(d: Record<string, unknown>): boolean {
     if (!ALLOWED_MATCH_KEYS.has(k)) return true;
   }
   if (!(d.createdAt instanceof Timestamp) || !(d.updatedAt instanceof Timestamp)) {
+    return true;
+  }
+  if ('isShared' in d && typeof d.isShared !== 'boolean') {
     return true;
   }
   if (
@@ -383,6 +386,7 @@ export async function createMatchInFirestore(
     resultText: String(match.resultText || '').slice(0, 200),
     innings1: sanitizeInnings(match.innings1),
     innings2: match.innings2 ? sanitizeInnings(match.innings2) : null,
+    isShared: Boolean(match.isShared),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
@@ -392,6 +396,21 @@ export async function createMatchInFirestore(
   } catch (error) {
     logWriteDiagnostics('create', match, payload);
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function setMatchSharingInFirestore(
+  matchId: string,
+  isShared: boolean
+): Promise<void> {
+  const path = `matches/${matchId}`;
+  try {
+    await updateDoc(doc(db, 'matches', matchId), {
+      isShared: Boolean(isShared),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -485,6 +504,35 @@ function normalizeInnings(raw: unknown): InningsData {
   };
 }
 
+function mapDocToMatch(
+  docId: string,
+  d: Record<string, unknown>,
+  fallbackOwnerId = ''
+): CricketMatch {
+  return {
+    id: docId,
+    ownerId: String(d.ownerId || fallbackOwnerId),
+    title: String(d.title || 'Match'),
+    venue: String(d.venue || ''),
+    format: (d.format as CricketMatch['format']) || 'T20',
+    oversLimit: safeInt(d.oversLimit ?? 20, 1, 100),
+    teamAName: String(d.teamAName || 'Team A'),
+    teamAShort: String(d.teamAShort || 'TMA'),
+    teamBName: String(d.teamBName || 'Team B'),
+    teamBShort: String(d.teamBShort || 'TMB'),
+    tossWinner: String(d.tossWinner || 'Team A'),
+    tossDecision: d.tossDecision === 'bowl' ? 'bowl' : 'bat',
+    status: d.status === 'completed' ? 'completed' : 'in_progress',
+    currentInnings: d.currentInnings === 2 ? 2 : 1,
+    resultText: String(d.resultText || ''),
+    innings1: normalizeInnings(d.innings1),
+    innings2: d.innings2 ? normalizeInnings(d.innings2) : null,
+    isShared: Boolean(d.isShared),
+    createdAtMs: timestampToMs(d.createdAt),
+    updatedAtMs: timestampToMs(d.updatedAt),
+  };
+}
+
 export function subscribeToUserMatches(
   uid: string,
   onData: (matches: CricketMatch[], schemaMismatchIds: Set<string>) => void,
@@ -502,27 +550,7 @@ export function subscribeToUserMatches(
         if (d.status !== 'completed' && hasLegacySchemaDrift(d)) {
           schemaMismatchIds.add(docSnap.id);
         }
-        return {
-          id: docSnap.id,
-          ownerId: String(d.ownerId || uid),
-          title: String(d.title || 'Match'),
-          venue: String(d.venue || ''),
-          format: (d.format as CricketMatch['format']) || 'T20',
-          oversLimit: safeInt(d.oversLimit ?? 20, 1, 100),
-          teamAName: String(d.teamAName || 'Team A'),
-          teamAShort: String(d.teamAShort || 'TMA'),
-          teamBName: String(d.teamBName || 'Team B'),
-          teamBShort: String(d.teamBShort || 'TMB'),
-          tossWinner: String(d.tossWinner || 'Team A'),
-          tossDecision: d.tossDecision === 'bowl' ? 'bowl' : 'bat',
-          status: d.status === 'completed' ? 'completed' : 'in_progress',
-          currentInnings: d.currentInnings === 2 ? 2 : 1,
-          resultText: String(d.resultText || ''),
-          innings1: normalizeInnings(d.innings1),
-          innings2: d.innings2 ? normalizeInnings(d.innings2) : null,
-          createdAtMs: timestampToMs(d.createdAt),
-          updatedAtMs: timestampToMs(d.updatedAt),
-        };
+        return mapDocToMatch(docSnap.id, d, uid);
       });
       items.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
       onData(items, schemaMismatchIds);
@@ -530,6 +558,38 @@ export function subscribeToUserMatches(
     (error) => {
       if (onError) onError(error);
       handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export function subscribeToSharedMatch(
+  matchId: string,
+  onData: (match: CricketMatch | null, unavailableReason?: string) => void
+): () => void {
+  const trimmedId = matchId.trim();
+  if (!trimmedId || !/^[a-zA-Z0-9_-]{1,128}$/.test(trimmedId)) {
+    onData(null, 'This live share link is invalid.');
+    return () => {};
+  }
+
+  return onSnapshot(
+    doc(db, 'matches', trimmedId),
+    (docSnap) => {
+      if (!docSnap.exists()) {
+        onData(null, 'This shared match could not be found.');
+        return;
+      }
+      const d = docSnap.data() as Record<string, unknown>;
+      if (d.isShared !== true) {
+        onData(null, 'Live sharing for this match has been turned off by the scorer.');
+        return;
+      }
+      onData(mapDocToMatch(docSnap.id, d));
+    },
+    (error) => {
+      const msg = error instanceof Error ? error.message : String(error);
+      console.error('Shared match subscription error:', msg);
+      onData(null, 'This live share link is private or currently unavailable.');
     }
   );
 }

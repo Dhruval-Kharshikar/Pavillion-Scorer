@@ -10,6 +10,7 @@ import { MatchCompletedModal } from './components/MatchCompletedModal';
 import { MatchHistoryView } from './components/MatchHistoryView';
 import { NewMatchSetup } from './components/NewMatchSetup';
 import { ScorecardTab } from './components/ScorecardTab';
+import { ShareMatchModal } from './components/ShareMatchModal';
 import { AppSection, TopNav } from './components/TopNav';
 import { auth, googleProvider } from './services/firebase';
 import {
@@ -17,6 +18,8 @@ import {
   deleteMatchFromFirestore,
   getMatchCloudState,
   migrateMatchInFirestore,
+  setMatchSharingInFirestore,
+  subscribeToSharedMatch,
   subscribeToUserMatches,
   syncUserProfile,
   updateMatchInFirestore,
@@ -38,10 +41,18 @@ import {
 } from './utils/scoringEngine';
 
 type ScoringTab = 'live' | 'scorecard' | 'matches';
+type SpectatorTab = 'live' | 'scorecard';
 type ThemeMode = 'light' | 'dark';
 
 const LOCAL_MATCH_STORAGE_KEY = 'pavilion_scorer_guest_match_v1';
 const THEME_STORAGE_KEY = 'pavilion_scorer_theme_v1';
+
+function getSpectatorMatchIdFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('live') || params.get('share');
+  return raw && raw.trim() ? raw.trim() : null;
+}
 
 const SECTION_ORDER: Record<AppSection, number> = {
   new_match: 0,
@@ -53,6 +64,11 @@ const SCORING_TAB_ORDER: Record<ScoringTab, number> = {
   live: 0,
   scorecard: 1,
   matches: 2,
+};
+
+const SPECTATOR_TAB_ORDER: Record<SpectatorTab, number> = {
+  live: 0,
+  scorecard: 1,
 };
 
 export default function App() {
@@ -92,6 +108,20 @@ export default function App() {
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [completionModalOpen, setCompletionModalOpen] = useState(false);
 
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [shareSelectedMatchId, setShareSelectedMatchId] = useState<string | null>(null);
+  const [shareUpdating, setShareUpdating] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
+
+  const [spectatorMatchId, setSpectatorMatchId] = useState<string | null>(() =>
+    getSpectatorMatchIdFromUrl()
+  );
+  const [spectatorMatch, setSpectatorMatch] = useState<CricketMatch | null>(null);
+  const [spectatorLoading, setSpectatorLoading] = useState(false);
+  const [spectatorError, setSpectatorError] = useState<string | null>(null);
+  const [spectatorTab, setSpectatorTab] = useState<SpectatorTab>('live');
+  const [spectatorTabDirection, setSpectatorTabDirection] = useState<1 | -1>(1);
+
   const [activeSection, setActiveSection] = useState<AppSection>('new_match');
   const [sectionDirection, setSectionDirection] = useState<1 | -1>(1);
   const [scoringTab, setScoringTab] = useState<ScoringTab>('live');
@@ -120,6 +150,30 @@ export default function App() {
     },
     [scoringTab]
   );
+
+  const switchSpectatorTab = useCallback(
+    (next: SpectatorTab) => {
+      if (next === spectatorTab) return;
+      setSpectatorTabDirection(
+        SPECTATOR_TAB_ORDER[next] >= SPECTATOR_TAB_ORDER[spectatorTab] ? 1 : -1
+      );
+      setSpectatorTab(next);
+    },
+    [spectatorTab]
+  );
+
+  const enterSpectatorView = useCallback((matchId: string) => {
+    const nextUrl = `${window.location.pathname}?live=${encodeURIComponent(matchId)}`;
+    window.history.replaceState({}, '', nextUrl);
+    setSpectatorTab('live');
+    setSpectatorTabDirection(-1);
+    setSpectatorMatchId(matchId);
+  }, []);
+
+  const exitSpectatorView = useCallback(() => {
+    window.history.replaceState({}, '', window.location.pathname);
+    setSpectatorMatchId(null);
+  }, []);
 
   const [activeMatch, setActiveMatch] = useState<CricketMatch | null>(() => {
     try {
@@ -203,6 +257,12 @@ export default function App() {
           }
           return prev;
         });
+        // Keep archived match view synchronized with cloud fields (e.g., isShared)
+        setViewingArchivedMatch((prev) => {
+          if (!prev) return prev;
+          const cloudCopy = items.find((m) => m.id === prev.id);
+          return cloudCopy || prev;
+        });
       },
       () => {
         setHistoryLoading(false);
@@ -210,6 +270,27 @@ export default function App() {
     );
     return unsub;
   }, [authReady, user]);
+
+  // Real-time read-only spectator subscription for ?live=<matchId> links
+  useEffect(() => {
+    if (!spectatorMatchId) {
+      setSpectatorMatch(null);
+      setSpectatorLoading(false);
+      setSpectatorError(null);
+      return;
+    }
+    setSpectatorLoading(true);
+    setSpectatorError(null);
+    const unsub = subscribeToSharedMatch(
+      spectatorMatchId,
+      (match, unavailableReason) => {
+        setSpectatorMatch(match);
+        setSpectatorError(unavailableReason || null);
+        setSpectatorLoading(false);
+      }
+    );
+    return unsub;
+  }, [spectatorMatchId]);
 
   // Persist guest match locally when signed out
   useEffect(() => {
@@ -807,6 +888,59 @@ export default function App() {
     }
   };
 
+  const handleToggleMatchShare = async (
+    targetMatch: CricketMatch,
+    enable: boolean
+  ) => {
+    if (!user) {
+      setShareError('Please sign in first to enable live sharing.');
+      return;
+    }
+    setShareUpdating(true);
+    setShareError(null);
+    try {
+      let resolvedId = targetMatch.id;
+      const wasActiveMatch = activeMatchRef.current?.id === targetMatch.id;
+      const pendingWrite = writeQueueRef.current.get(targetMatch.id);
+      if (pendingWrite) {
+        await pendingWrite;
+      }
+      if (!cloudMatchIdsRef.current.has(targetMatch.id)) {
+        await persistMatchToCloud({ ...targetMatch, isShared: enable }, true);
+        if (wasActiveMatch && activeMatchRef.current) {
+          resolvedId = activeMatchRef.current.id;
+        }
+      }
+      await setMatchSharingInFirestore(resolvedId, enable);
+
+      setActiveMatch((prev) => {
+        if (!prev || prev.id !== resolvedId) return prev;
+        const updated = { ...prev, isShared: enable };
+        activeMatchRef.current = updated;
+        return updated;
+      });
+      setViewingArchivedMatch((prev) =>
+        prev && prev.id === resolvedId ? { ...prev, isShared: enable } : prev
+      );
+      setMatchesHistory((prev) =>
+        prev.map((m) => (m.id === resolvedId ? { ...m, isShared: enable } : m))
+      );
+      setShareSelectedMatchId(resolvedId);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Unable to update live share status.';
+      if (msg.includes('Missing or insufficient permissions')) {
+        setShareError(
+          'Permission denied while updating share settings. Please sign out and sign back in.'
+        );
+      } else {
+        setShareError('Unable to update live share status right now.');
+      }
+    } finally {
+      setShareUpdating(false);
+    }
+  };
+
   const liveMatches = [
     ...matchesHistory.filter((m) => m.status === 'in_progress'),
     ...(activeMatch &&
@@ -817,6 +951,36 @@ export default function App() {
   ].sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs));
 
   const activeLiveMatch = activeMatch;
+  const isSpectatorMode = Boolean(spectatorMatchId);
+
+  const shareableMap = new Map<string, CricketMatch>();
+  matchesHistory.forEach((m) => shareableMap.set(m.id, m));
+  if (activeLiveMatch && !shareableMap.has(activeLiveMatch.id)) {
+    shareableMap.set(activeLiveMatch.id, activeLiveMatch);
+  }
+  if (viewingArchivedMatch && !shareableMap.has(viewingArchivedMatch.id)) {
+    shareableMap.set(viewingArchivedMatch.id, viewingArchivedMatch);
+  }
+  const shareableMatches = Array.from(shareableMap.values()).sort(
+    (a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs)
+  );
+  const defaultShareMatch =
+    viewingArchivedMatch ||
+    activeLiveMatch ||
+    liveMatches[0] ||
+    matchesHistory[0] ||
+    null;
+  const activeShareMatch = isSpectatorMode
+    ? spectatorMatch
+    : shareableMatches.find((m) => m.id === shareSelectedMatchId) || defaultShareMatch;
+
+  const handleOpenShareModal = () => {
+    setShareError(null);
+    if (!isSpectatorMode && defaultShareMatch) {
+      setShareSelectedMatchId(defaultShareMatch.id);
+    }
+    setShareModalOpen(true);
+  };
 
   return (
     <MotionConfig reducedMotion="user">
@@ -830,7 +994,13 @@ export default function App() {
           user={user}
           authLoading={!authReady}
           theme={theme}
+          isShareActive={Boolean(
+            isSpectatorMode ? spectatorMatch?.isShared : defaultShareMatch?.isShared
+          )}
+          isSpectatorMode={isSpectatorMode}
           onToggleTheme={toggleTheme}
+          onOpenShare={handleOpenShareModal}
+          onExitSpectator={exitSpectatorView}
           onNavigate={navigateSection}
           onOpenAuth={() => handleOpenAuth('login')}
           onSignOut={handleSignOut}
@@ -838,7 +1008,154 @@ export default function App() {
 
         <main>
           <AnimatePresence mode="wait" initial={false}>
-            {activeSection === 'new_match' && (
+            {isSpectatorMode && (
+              <motion.div
+                key="section-spectator"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -12 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                className="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-6 pb-10 space-y-5 sm:space-y-6"
+              >
+                {spectatorLoading && !spectatorMatch ? (
+                  <div className="space-y-4">
+                    <div className="h-36 bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 animate-pulse" />
+                    <div className="h-64 bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 animate-pulse" />
+                  </div>
+                ) : spectatorError || !spectatorMatch ? (
+                  <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 sm:p-10 text-center max-w-xl mx-auto mt-6">
+                    <h1 className="font-display text-xl font-bold text-[#0A1D3D] dark:text-white">
+                      Live Share Unavailable
+                    </h1>
+                    <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                      {spectatorError ||
+                        'This match is private or no longer shared live.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={exitSpectatorView}
+                      className="mt-6 min-h-[44px] px-5 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors"
+                    >
+                      Open Pavilion Scorer
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="border rounded-2xl p-5 sm:p-6 space-y-5 text-white bg-[#0A1D3D] border-[#163366] transition-colors duration-200">
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-blue-100/80">
+                            <span className="font-semibold text-white">
+                              {spectatorMatch.format === 'CUSTOM'
+                                ? 'Custom'
+                                : spectatorMatch.format}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>{spectatorMatch.oversLimit} Overs</span>
+                            {spectatorMatch.venue && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{spectatorMatch.venue}</span>
+                              </>
+                            )}
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {spectatorMatch.status === 'completed'
+                                ? 'Final'
+                                : 'Live'}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>Read-Only</span>
+                          </div>
+                          <h1 className="mt-1 font-display text-xl sm:text-2xl font-bold text-white">
+                            {spectatorMatch.title}
+                          </h1>
+                          {spectatorMatch.resultText && (
+                            <p className="mt-1 text-sm text-blue-100">
+                              {spectatorMatch.resultText}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div
+                        role="tablist"
+                        aria-label="Spectator Match Views"
+                        className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-black/30 rounded-xl w-full sm:w-fit"
+                      >
+                        {(
+                          [
+                            { id: 'live', label: 'Live Score' },
+                            { id: 'scorecard', label: 'Scorecard' },
+                          ] as const
+                        ).map((tab) => {
+                          const isActive = spectatorTab === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={isActive}
+                              onClick={() => switchSpectatorTab(tab.id)}
+                              className={`relative sm:flex-initial min-h-[40px] px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                                isActive
+                                  ? 'text-[#0A1D3D]'
+                                  : 'text-white/75 hover:text-white'
+                              }`}
+                            >
+                              {isActive && (
+                                <motion.span
+                                  layoutId="spectator-tab-pill"
+                                  transition={{
+                                    type: 'spring',
+                                    stiffness: 460,
+                                    damping: 36,
+                                  }}
+                                  className="absolute inset-0 bg-white rounded-lg shadow-sm"
+                                />
+                              )}
+                              <span className="relative z-10">{tab.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <AnimatePresence mode="wait" initial={false}>
+                      {spectatorTab === 'live' && (
+                        <motion.div
+                          key="spectator-live"
+                          initial={{ opacity: 0, x: spectatorTabDirection * 24 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          exit={{ opacity: 0, x: -spectatorTabDirection * 24 }}
+                          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                        >
+                          <LiveScoreTab
+                            match={spectatorMatch}
+                            readOnly
+                            onViewScorecard={() => switchSpectatorTab('scorecard')}
+                          />
+                        </motion.div>
+                      )}
+
+                      {spectatorTab === 'scorecard' && (
+                        <motion.div
+                          key="spectator-scorecard"
+                          initial={{ opacity: 0, x: spectatorTabDirection * 24 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          exit={{ opacity: 0, x: -spectatorTabDirection * 24 }}
+                          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                        >
+                          <ScorecardTab match={spectatorMatch} />
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </>
+                )}
+              </motion.div>
+            )}
+
+            {!isSpectatorMode && activeSection === 'new_match' && (
               <motion.div
                 key="section-new-match"
                 initial={{ opacity: 0, x: sectionDirection * 28 }}
@@ -854,7 +1171,7 @@ export default function App() {
               </motion.div>
             )}
 
-            {activeSection === 'history' && (
+            {!isSpectatorMode && activeSection === 'history' && (
               <motion.div
                 key="section-history"
                 initial={{ opacity: 0, x: sectionDirection * 28 }}
@@ -926,7 +1243,7 @@ export default function App() {
               </motion.div>
             )}
 
-            {activeSection === 'scorer' && !activeLiveMatch && (
+            {!isSpectatorMode && activeSection === 'scorer' && !activeLiveMatch && (
               <motion.div
                 key="section-scorer-matches"
                 initial={{ opacity: 0, x: sectionDirection * 28 }}
@@ -1006,7 +1323,7 @@ export default function App() {
               </motion.div>
             )}
 
-            {activeSection === 'scorer' && activeLiveMatch && (
+            {!isSpectatorMode && activeSection === 'scorer' && activeLiveMatch && (
               <motion.div
                 key="section-scorer-active"
                 initial={{ opacity: 0, x: sectionDirection * 28 }}
@@ -1263,6 +1580,25 @@ export default function App() {
             onViewScorecard={handleCompletionViewScorecard}
           />
         )}
+
+        <ShareMatchModal
+          isOpen={shareModalOpen}
+          user={user}
+          isSpectatorMode={isSpectatorMode}
+          match={activeShareMatch}
+          availableMatches={shareableMatches}
+          isUpdating={shareUpdating}
+          errorMessage={shareError}
+          onSelectMatch={(matchId) => {
+            setShareError(null);
+            setShareSelectedMatchId(matchId);
+          }}
+          onToggleShare={handleToggleMatchShare}
+          onPreviewSpectator={enterSpectatorView}
+          onOpenAuth={() => handleOpenAuth('login')}
+          onNewMatch={() => navigateSection('new_match')}
+          onClose={() => setShareModalOpen(false)}
+        />
       </div>
     </MotionConfig>
   );

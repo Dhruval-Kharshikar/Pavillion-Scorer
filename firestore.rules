@@ -20,8 +20,10 @@ service cloud.firestore {
     }
 
     match /matches/{matchId} {
-      allow get: if signedIn() && validId(matchId)
-        && (resource == null || resource.data.ownerId == request.auth.uid);
+      allow get: if validId(matchId) && (
+        (signedIn() && (resource == null || resource.data.ownerId == request.auth.uid))
+        || (resource != null && resource.data.isShared == true)
+      );
 
       allow list: if signedIn() && resource.data.ownerId == request.auth.uid;
 
@@ -30,16 +32,27 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
         && request.resource.data.title is string
-        && request.resource.data.title.size() <= 120;
+        && request.resource.data.title.size() <= 120
+        && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool);
 
-      allow update: if signedIn()
+      allow update: if signedIn() && validId(matchId)
         && resource.data.ownerId == request.auth.uid
-        && resource.data.status != 'completed'
         && request.resource.data.ownerId == resource.data.ownerId
         && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            resource.data.status != 'completed'
+            && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool)
+          )
+          || (
+            resource.data.status == 'completed'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isShared', 'updatedAt'])
+            && request.resource.data.isShared is bool
+          )
+        );
 
-      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+      allow delete: if signedIn() && validId(matchId) && resource.data.ownerId == request.auth.uid;
     }
   }
 }

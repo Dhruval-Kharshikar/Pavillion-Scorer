@@ -31,18 +31,19 @@ import {
 
 interface LiveScoreTabProps {
   match: CricketMatch;
-  onRecordBall: (input: RecordBallInput) => void;
-  onUndoBall: () => void;
-  onSwapStrike: () => void;
-  onAddBatter: (name: string) => void;
-  onSelectBowler: (bowlerIdOrName: string, isNew: boolean) => void;
-  onStartSecondInnings: (
+  readOnly?: boolean;
+  onRecordBall?: (input: RecordBallInput) => void;
+  onUndoBall?: () => void;
+  onSwapStrike?: () => void;
+  onAddBatter?: (name: string) => void;
+  onSelectBowler?: (bowlerIdOrName: string, isNew: boolean) => void;
+  onStartSecondInnings?: (
     opener1: string,
     opener2: string,
     openingBowler: string
   ) => void;
   onViewScorecard: () => void;
-  onNewMatch: () => void;
+  onNewMatch?: () => void;
 }
 
 const DISMISSAL_OPTIONS: { value: DismissalType; label: string }[] = [
@@ -87,6 +88,7 @@ const OVERS_PAGE_STEP = 20;
 
 export function LiveScoreTab({
   match,
+  readOnly = false,
   onRecordBall,
   onUndoBall,
   onSwapStrike,
@@ -136,13 +138,18 @@ export function LiveScoreTab({
   }, [match.id, match.currentInnings]);
 
   const needsBowler =
+    !readOnly &&
     Boolean(innings) &&
     !innings!.isCompleted &&
     match.status !== 'completed' &&
     !innings!.bowlerId;
 
   const isBowlerChooserOpen = Boolean(
-    innings && !innings.isCompleted && match.status !== 'completed' && (showBowlerPicker || needsBowler)
+    !readOnly &&
+      innings &&
+      !innings.isCompleted &&
+      match.status !== 'completed' &&
+      (showBowlerPicker || needsBowler)
   );
 
   // Reset bowler picker selection to empty whenever it opens or an over finishes
@@ -279,7 +286,7 @@ export function LiveScoreTab({
   };
 
   const handleRunPress = (runs: number) => {
-    if (needsNextBatter || innings.isCompleted || match.status === 'completed') return;
+    if (readOnly || !onRecordBall || needsNextBatter || innings.isCompleted || match.status === 'completed') return;
     if (!requireBowlerSelected()) return;
 
     if (extraMode === 'wide') {
@@ -320,14 +327,14 @@ export function LiveScoreTab({
   };
 
   const handleOpenWicket = () => {
-    if (needsNextBatter || innings.isCompleted || match.status === 'completed') return;
+    if (readOnly || needsNextBatter || innings.isCompleted || match.status === 'completed') return;
     if (!requireBowlerSelected()) return;
     setShowWicketForm((v) => !v);
   };
 
   const handleWicketSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (needsNextBatter || innings.isCompleted || match.status === 'completed') return;
+    if (readOnly || needsNextBatter || innings.isCompleted || match.status === 'completed') return;
     if (!requireBowlerSelected()) return;
 
     const dismissedBatterId =
@@ -335,7 +342,7 @@ export function LiveScoreTab({
         ? innings.nonStrikerId
         : innings.strikerId;
 
-    onRecordBall({
+    onRecordBall?.({
       batsmanRuns: dismissalType === 'run_out' ? wicketRuns : 0,
       extraType: extraMode === 'wide' || extraMode === 'noball' ? extraMode : 'none',
       extraRuns: extraMode === 'wide' || extraMode === 'noball' ? 1 : 0,
@@ -360,12 +367,12 @@ export function LiveScoreTab({
       return;
     }
     setNextBatterError(null);
-    onAddBatter(cleaned);
+    onAddBatter?.(cleaned);
     setNextBatterName('');
   };
 
   const finalizeBowlerSelection = (idOrName: string, isNew: boolean) => {
-    onSelectBowler(idOrName, isNew);
+    onSelectBowler?.(idOrName, isNew);
     setSelectedBowlerId(null);
     setNewBowlerName('');
     setBowlerError(null);
@@ -436,14 +443,14 @@ export function LiveScoreTab({
       return;
     }
     setInn2Error(null);
-    onStartSecondInnings(
+    onStartSecondInnings?.(
       inn2Opener1.trim(),
       inn2Opener2.trim(),
       inn2Bowler.trim()
     );
   };
 
-  const isScoringActive = !innings.isCompleted && match.status !== 'completed';
+  const isScoringActive = !readOnly && !innings.isCompleted && match.status !== 'completed';
   const activeExtraObj =
     EXTRA_MODES.find((m) => m.id === extraMode) || EXTRA_MODES[0];
 
@@ -777,7 +784,7 @@ export function LiveScoreTab({
                 )}
               </div>
 
-              {match.status === 'in_progress' && innings.balls.length > 0 && (
+              {!readOnly && match.status === 'in_progress' && innings.balls.length > 0 && (
                 <button
                   type="button"
                   onClick={onUndoBall}
@@ -813,20 +820,36 @@ export function LiveScoreTab({
                   >
                     View Scorecard
                   </button>
-                  <button
-                    type="button"
-                    onClick={onNewMatch}
-                    className="px-4 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 hover:text-[#0A1D3D] dark:hover:bg-blue-900/60 dark:hover:text-blue-100 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-medium rounded-xl transition-colors whitespace-nowrap"
-                  >
-                    New Match
-                  </button>
+                  {!readOnly && onNewMatch && (
+                    <button
+                      type="button"
+                      onClick={onNewMatch}
+                      className="px-4 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 hover:text-[#0A1D3D] dark:hover:bg-blue-900/60 dark:hover:text-blue-100 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-medium rounded-xl transition-colors whitespace-nowrap"
+                    >
+                      New Match
+                    </button>
+                  )}
                 </div>
               </div>
             </section>
           )}
 
-          {/* Transition to 2nd Innings Prompt */}
+          {/* Transition to 2nd Innings Prompt (or Innings Break notice in spectator mode) */}
           {match.currentInnings === 1 && match.innings1.isCompleted && match.status !== 'completed' && (
+            readOnly ? (
+              <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6">
+                <h3 className="font-display text-base sm:text-lg font-bold text-[#0A1D3D] dark:text-white">
+                  Innings Break
+                </h3>
+                <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                  {match.innings1.bowlingTeam} need{' '}
+                  <span className="font-mono font-semibold text-[#0A1D3D] dark:text-white tabular-nums">
+                    {match.innings1.runs + 1}
+                  </span>{' '}
+                  runs in {match.oversLimit} overs to win. Waiting for 2nd innings to begin.
+                </p>
+              </section>
+            ) : (
             <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
               <div className="px-5 sm:px-6 py-4 bg-[#122B56] dark:bg-[#0D2144] text-white">
                 <h3 className="font-display text-lg font-bold">
@@ -907,10 +930,11 @@ export function LiveScoreTab({
                 </div>
               </form>
             </section>
+            )
           )}
 
           {/* Next Batter Prompt After Wicket — Mobile Responsive */}
-          {needsNextBatter && (
+          {needsNextBatter && !readOnly && (
             <section className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-2xl p-4 sm:p-5 space-y-3">
               <div>
                 <h3 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-amber-100">
@@ -960,7 +984,7 @@ export function LiveScoreTab({
               <h3 className="text-xs font-semibold text-white">
                 Batters at Crease
               </h3>
-              {striker && nonStriker && !innings.isCompleted && (
+              {!readOnly && striker && nonStriker && !innings.isCompleted && (
                 <button
                   type="button"
                   onClick={onSwapStrike}
@@ -1035,7 +1059,7 @@ export function LiveScoreTab({
                   </span>
                 )}
               </h3>
-              {!innings.isCompleted && !needsBowler && (
+              {!readOnly && !innings.isCompleted && !needsBowler && (
                 <button
                   type="button"
                   onClick={() => setShowBowlerPicker((v) => !v)}

@@ -131,6 +131,10 @@
           "type": "object",
           "description": "Second innings state (or null before second innings begins)."
         },
+        "isShared": {
+          "type": "boolean",
+          "description": "Whether the match is publicly readable in spectator read-only mode via a direct match link."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
