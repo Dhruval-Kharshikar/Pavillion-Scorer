@@ -9,7 +9,6 @@ import {
   Menu,
   Moon,
   PlusCircle,
-  Radio,
   Share2,
   Sun,
   Swords,
@@ -18,11 +17,16 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 
-export type AppSection = 'home' | 'start_match' | 'history' | 'rivalries' | 'scorer';
+export type AppSection =
+  | 'home'
+  | 'start_match'
+  | 'history'
+  | 'rivalries'
+  | 'rivalry_comparison'
+  | 'scorer';
 
 interface TopNavProps {
   activeSection: AppSection;
-  hasActiveMatch: boolean;
   user: User | null;
   authLoading: boolean;
   theme: 'light' | 'dark';
@@ -36,7 +40,7 @@ interface TopNavProps {
   onSignOut: () => void;
 }
 
-const NAV_ITEMS: { id: Exclude<AppSection, 'scorer'>; label: string; icon: typeof Home }[] = [
+const NAV_ITEMS: { id: Exclude<AppSection, 'scorer' | 'rivalry_comparison'>; label: string; icon: typeof Home }[] = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'start_match', label: 'Start Match', icon: PlusCircle },
   { id: 'history', label: 'Match History', icon: History },
@@ -45,7 +49,6 @@ const NAV_ITEMS: { id: Exclude<AppSection, 'scorer'>; label: string; icon: typeo
 
 export function TopNav({
   activeSection,
-  hasActiveMatch,
   user,
   authLoading,
   theme,
@@ -161,7 +164,9 @@ export function TopNav({
               className="hidden min-[769px]:flex items-center gap-1.5 lg:gap-2 text-sm font-medium"
             >
               {NAV_ITEMS.map((item) => {
-                const isActive = activeSection === item.id;
+                const isActive =
+                  activeSection === item.id ||
+                  (item.id === 'rivalries' && activeSection === 'rivalry_comparison');
                 const Icon = item.icon;
                 return (
                   <button
@@ -192,17 +197,6 @@ export function TopNav({
 
           {/* Right (Desktop > 768px): Share, Theme Toggle, and Account Controls */}
           <div className="hidden min-[769px]:flex items-center gap-2.5 shrink-0">
-            {hasActiveMatch && activeSection !== 'scorer' && (
-              <button
-                type="button"
-                onClick={() => onNavigate('scorer')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-blue-50 text-[#0A1D3D] dark:bg-blue-950/70 dark:text-blue-200 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900 transition-colors whitespace-nowrap shrink-0 min-h-[36px]"
-              >
-                <Radio className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                <span>Resume Scoring</span>
-              </button>
-            )}
-
             <button
               type="button"
               onClick={onOpenShare}
@@ -353,18 +347,10 @@ export function TopNav({
               className="fixed top-14 bottom-0 right-0 z-40 w-72 max-w-[85vw] bg-white dark:bg-[#070E20] border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col justify-between overflow-y-auto min-[769px]:hidden"
             >
               <nav aria-label="Mobile Navigation Links" className="p-3 space-y-1">
-                {hasActiveMatch && activeSection !== 'scorer' && (
-                  <button
-                    type="button"
-                    onClick={() => handleMobileNavigate('scorer')}
-                    className="w-full flex items-center gap-3 px-3.5 py-3 mb-2 rounded-xl text-sm font-semibold text-blue-900 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/70 border border-blue-200 dark:border-blue-800 transition-colors text-left"
-                  >
-                    <Radio className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                    <span>Resume Live Match</span>
-                  </button>
-                )}
                 {NAV_ITEMS.map((item) => {
-                  const isActive = activeSection === item.id;
+                  const isActive =
+                    activeSection === item.id ||
+                    (item.id === 'rivalries' && activeSection === 'rivalry_comparison');
                   const Icon = item.icon;
                   return (
                     <button

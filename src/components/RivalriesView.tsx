@@ -1,65 +1,56 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
+  AlertCircle,
   ArrowRight,
   BarChart3,
   Flame,
+  LogIn,
   PlusCircle,
   Swords,
   Trash2,
   Trophy,
-  Users,
   X,
 } from 'lucide-react';
 import { CricketMatch, Rivalry } from '../types/cricket';
-import { formatOvers } from '../utils/scoringEngine';
-import { getMatchTeamShortCode } from './MatchCardList';
 
 interface RivalriesViewProps {
   user: User | null;
   matches: CricketMatch[];
-  onOpenMatch: (match: CricketMatch, initialTab: 'live' | 'scorecard') => void;
-  onStartMatchWithTeams: (teamA: string, teamB: string) => void;
+  rivalries: Rivalry[];
+  loading: boolean;
+  error?: string | null;
+  onCreateRivalry: (input: {
+    name: string;
+    teamA: string;
+    teamB: string;
+    description?: string;
+  }) => Promise<void> | void;
+  onDeleteRivalry: (rivalryId: string) => Promise<void> | void;
+  onStartRivalryMatch: (teamA: string, teamB: string) => void;
+  onOpenComparison: (rivalry: Rivalry) => void;
+  onOpenAuth: (mode: 'login' | 'signup') => void;
 }
-
-const RIVALRIES_STORAGE_PREFIX = 'pavilion_scorer_rivalries_v1_';
 
 export function RivalriesView({
   user,
   matches,
-  onOpenMatch,
-  onStartMatchWithTeams,
+  rivalries,
+  loading,
+  error = null,
+  onCreateRivalry,
+  onDeleteRivalry,
+  onStartRivalryMatch,
+  onOpenComparison,
+  onOpenAuth,
 }: RivalriesViewProps) {
-  const storageKey = `${RIVALRIES_STORAGE_PREFIX}${user?.uid || 'guest'}`;
-
-  const [rivalries, setRivalries] = useState<Rivalry[]>(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) return JSON.parse(saved) as Rivalry[];
-    } catch {
-      // Ignore parse errors
-    }
-    return [];
-  });
-
-  // Sync to local storage
-  useEffect(() => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(rivalries));
-    } catch {
-      // Ignore quota errors
-    }
-  }, [rivalries, storageKey]);
-
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [rivalryName, setRivalryName] = useState('');
   const [teamA, setTeamA] = useState('');
   const [teamB, setTeamB] = useState('');
   const [description, setDescription] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  // Player comparison modal state
-  const [comparisonModalRivalry, setComparisonModalRivalry] = useState<Rivalry | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Extract all unique team names from existing matches
   const knownTeams = useMemo(() => {
@@ -73,14 +64,14 @@ export function RivalriesView({
     return Array.from(set).sort();
   }, [matches]);
 
-  // Auto-detect recurring team pairs with at least 1 match not yet tracked
+  // Auto-detect team pairs from user matches not yet tracked as a rivalry
   const suggestedPairs = useMemo(() => {
     const pairCounts = new Map<string, { teamA: string; teamB: string; count: number }>();
     matches.forEach((m) => {
       const tA = m.teamAName;
       const tB = m.teamBName;
-      if (!tA || !tB || tA === tB) return;
-      const key = [tA, tB].sort().join('___');
+      if (!tA || !tB || tA.toLowerCase() === tB.toLowerCase()) return;
+      const key = [tA.toLowerCase(), tB.toLowerCase()].sort().join('___');
       const prev = pairCounts.get(key);
       if (prev) {
         prev.count += 1;
@@ -100,16 +91,17 @@ export function RivalriesView({
     });
   }, [matches, rivalries]);
 
-  // Compute stats for a specific rivalry
   const getRivalryStats = (r: Rivalry) => {
     const tA = r.teamA.toLowerCase();
     const tB = r.teamB.toLowerCase();
 
-    const rivalryMatches = matches.filter((m) => {
-      const mA = m.teamAName.toLowerCase();
-      const mB = m.teamBName.toLowerCase();
-      return (mA === tA && mB === tB) || (mA === tB && mB === tA);
-    });
+    const rivalryMatches = matches
+      .filter((m) => {
+        const mA = m.teamAName.toLowerCase();
+        const mB = m.teamBName.toLowerCase();
+        return (mA === tA && mB === tB) || (mA === tB && mB === tA);
+      })
+      .sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs));
 
     let winsA = 0;
     let winsB = 0;
@@ -143,7 +135,6 @@ export function RivalriesView({
     });
 
     return {
-      encounters: rivalryMatches,
       totalPlayed: rivalryMatches.length,
       completedCount: winsA + winsB + ties,
       winsA,
@@ -154,8 +145,10 @@ export function RivalriesView({
     };
   };
 
-  const handleCreateRivalry = (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
+
     const trimmedName = rivalryName.trim();
     const trimmedA = teamA.trim();
     const trimmedB = teamB.trim();
@@ -169,111 +162,91 @@ export function RivalriesView({
       return;
     }
 
-    const newRivalry: Rivalry = {
-      id: `riv_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      name: trimmedName || `${trimmedA} vs ${trimmedB}`,
-      teamA: trimmedA,
-      teamB: trimmedB,
-      description: description.trim() || undefined,
-      createdAtMs: Date.now(),
-    };
-
-    setRivalries((prev) => [newRivalry, ...prev]);
-    setCreateModalOpen(false);
-    setRivalryName('');
-    setTeamA('');
-    setTeamB('');
-    setDescription('');
+    setIsSaving(true);
     setErrorMsg(null);
-  };
-
-  const handleTrackSuggested = (pair: { teamA: string; teamB: string }) => {
-    const newRivalry: Rivalry = {
-      id: `riv_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      name: `${pair.teamA} vs ${pair.teamB}`,
-      teamA: pair.teamA,
-      teamB: pair.teamB,
-      createdAtMs: Date.now(),
-    };
-    setRivalries((prev) => [newRivalry, ...prev]);
-  };
-
-  const handleDeleteRivalry = (id: string) => {
-    setRivalries((prev) => prev.filter((r) => r.id !== id));
-  };
-
-  // Compute top performers across rivalry matches for player comparison modal
-  const comparisonData = useMemo(() => {
-    if (!comparisonModalRivalry) return null;
-    const stats = getRivalryStats(comparisonModalRivalry);
-
-    const batterMap = new Map<string, { name: string; team: string; runs: number; balls: number; fours: number; sixes: number }>();
-    const bowlerMap = new Map<string, { name: string; team: string; wickets: number; runs: number; overs: number }>();
-
-    stats.encounters.forEach((m) => {
-      [m.innings1, m.innings2].forEach((inn) => {
-        if (!inn) return;
-        inn.batters.forEach((b) => {
-          const key = `${b.name}___${inn.battingTeam}`;
-          const prev = batterMap.get(key) || { name: b.name, team: inn.battingTeam, runs: 0, balls: 0, fours: 0, sixes: 0 };
-          prev.runs += b.runs;
-          prev.balls += b.balls;
-          prev.fours += b.fours;
-          prev.sixes += b.sixes;
-          batterMap.set(key, prev);
-        });
-
-        inn.bowlers.forEach((bw) => {
-          const key = `${bw.name}___${inn.bowlingTeam}`;
-          const prev = bowlerMap.get(key) || { name: bw.name, team: inn.bowlingTeam, wickets: 0, runs: 0, overs: 0 };
-          prev.wickets += bw.wickets;
-          prev.runs += bw.runs;
-          prev.overs += bw.legalBalls / 6;
-          bowlerMap.set(key, prev);
-        });
+    try {
+      await onCreateRivalry({
+        name: trimmedName || `${trimmedA} vs ${trimmedB}`,
+        teamA: trimmedA,
+        teamB: trimmedB,
+        description: description.trim() || undefined,
       });
-    });
+      setCreateModalOpen(false);
+      setRivalryName('');
+      setTeamA('');
+      setTeamB('');
+      setDescription('');
+    } catch {
+      setErrorMsg('Unable to save rivalry right now. Please try again.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
-    const topBatters = Array.from(batterMap.values()).sort((a, b) => b.runs - a.runs).slice(0, 6);
-    const topBowlers = Array.from(bowlerMap.values()).sort((a, b) => b.wickets - a.wickets || a.runs - b.runs).slice(0, 6);
-
-    return {
-      rivalry: comparisonModalRivalry,
-      stats,
-      topBatters,
-      topBowlers,
-    };
-  }, [comparisonModalRivalry, matches]);
+  const handleTrackSuggested = async (pair: { teamA: string; teamB: string }) => {
+    try {
+      await onCreateRivalry({
+        name: `${pair.teamA} vs ${pair.teamB}`,
+        teamA: pair.teamA,
+        teamB: pair.teamB,
+      });
+    } catch {
+      // Handled via parent error notice
+    }
+  };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-10 pb-24 md:pb-12 space-y-8">
+    <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-4 sm:py-10 pb-24 md:pb-12 space-y-5 sm:space-y-8">
       {/* 1. Header */}
-      <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6 shadow-sm">
-        <div className="space-y-1.5 max-w-xl">
-          <div className="flex items-center gap-2 text-xs font-semibold text-blue-700 dark:text-blue-400 uppercase tracking-wider">
+      <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6 shadow-sm">
+        <div className="space-y-1 max-w-xl">
+          <div className="flex items-center gap-1.5 text-[10px] sm:text-xs font-semibold text-blue-700 dark:text-blue-400 uppercase tracking-wider">
             <Swords className="w-3.5 h-3.5" />
             <span>Head-to-Head Series</span>
           </div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0A1D3D] dark:text-white">
-            Club &amp; Team Rivalries
+          <h1 className="font-display text-xl sm:text-3xl font-bold tracking-tight text-[#0A1D3D] dark:text-white">
+            Team Rivalries
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-            Track historical win records, head-to-head encounters, and player statistics between your recurring cricket matchups.
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            Track head-to-head records, recent encounters, and player comparisons across teams you manage.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setErrorMsg(null);
-            setCreateModalOpen(true);
-          }}
-          className="min-h-[44px] px-5 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 shrink-0 self-start sm:self-auto shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
-        >
-          <PlusCircle className="w-4 h-4 shrink-0" />
-          <span>Create Rivalry</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!user && (
+            <button
+              type="button"
+              onClick={() => onOpenAuth('login')}
+              className="min-h-[38px] sm:min-h-[44px] px-3.5 sm:px-4 py-2 sm:py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 hover:text-[#0A1D3D] dark:hover:bg-blue-900/60 dark:hover:text-blue-100 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5"
+            >
+              <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span>Sign in to Sync</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setErrorMsg(null);
+              setCreateModalOpen(true);
+            }}
+            className="min-h-[38px] sm:min-h-[44px] px-4 sm:px-5 py-2 sm:py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 sm:gap-2 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+          >
+            <PlusCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span>Create Rivalry</span>
+          </button>
+        </div>
       </div>
+
+      {/* Error State */}
+      {error && (
+        <div
+          role="alert"
+          className="bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-2xl p-4 flex items-center gap-3 text-sm text-red-800 dark:text-red-200"
+        >
+          <AlertCircle className="w-5 h-5 shrink-0 text-red-600 dark:text-red-400" />
+          <p>{error}</p>
+        </div>
+      )}
 
       {/* 2. Suggested Rivalries from Match History */}
       {suggestedPairs.length > 0 && (
@@ -311,16 +284,28 @@ export function RivalriesView({
 
       {/* 3. Existing Rivalries List */}
       <section aria-labelledby="active-rivalries" className="space-y-6">
-        <h2 id="active-rivalries" className="sr-only">Active Tracked Rivalries</h2>
+        <h2 id="active-rivalries" className="sr-only">
+          Active Tracked Rivalries
+        </h2>
 
-        {rivalries.length === 0 ? (
+        {loading && rivalries.length === 0 ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {[1, 2].map((n) => (
+              <div
+                key={n}
+                className="h-72 bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 animate-pulse"
+              />
+            ))}
+          </div>
+        ) : rivalries.length === 0 ? (
           <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 sm:p-14 text-center space-y-3 shadow-sm">
             <Swords className="w-10 h-10 text-slate-400 dark:text-slate-500 mx-auto" />
             <h3 className="font-display text-lg font-bold text-[#0A1D3D] dark:text-white">
               No rivalries configured yet
             </h3>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
-              Create custom rivalries to compare head-to-head records, highest innings totals, and player match statistics between any two teams.
+              Create custom rivalries to compare head-to-head records, highest innings totals, and
+              player match statistics between any two teams.
             </p>
             <button
               type="button"
@@ -345,20 +330,19 @@ export function RivalriesView({
               return (
                 <div
                   key={r.id}
-                  className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 flex flex-col justify-between gap-5 shadow-sm"
+                  className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5 shadow-sm"
                 >
-                  <div className="space-y-4">
-                    {/* Rivalry Header */}
+                  <div className="space-y-3.5 sm:space-y-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <span className="text-[11px] font-semibold tracking-wider uppercase text-blue-700 dark:text-blue-400">
-                          {stats.totalPlayed} Match{stats.totalPlayed !== 1 ? 'es' : ''} Encountered
+                        <span className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase text-blue-700 dark:text-blue-400">
+                          {stats.totalPlayed} Match{stats.totalPlayed !== 1 ? 'es' : ''} Recorded
                         </span>
-                        <h3 className="font-display text-xl font-bold text-[#0A1D3D] dark:text-white mt-0.5">
+                        <h3 className="font-display text-base sm:text-xl font-bold text-[#0A1D3D] dark:text-white mt-0.5">
                           {r.name}
                         </h3>
                         {r.description && (
-                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-1">
                             {r.description}
                           </p>
                         )}
@@ -366,42 +350,42 @@ export function RivalriesView({
                       <button
                         type="button"
                         aria-label={`Delete rivalry ${r.name}`}
-                        onClick={() => handleDeleteRivalry(r.id)}
+                        onClick={() => onDeleteRivalry(r.id)}
                         className="text-slate-400 hover:text-red-600 dark:text-slate-500 dark:hover:text-red-400 p-1.5 rounded-lg transition-colors"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
 
-                    {/* Team Names and Win Counts */}
-                    <div className="bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
-                      <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-1">
-                          <p className="font-display text-sm sm:text-base font-bold text-[#0A1D3D] dark:text-white truncate">
+                    <div className="bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-4 space-y-2.5 sm:space-y-3">
+                      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                        <div className="space-y-0.5 sm:space-y-1">
+                          <p className="font-display text-xs sm:text-base font-bold text-[#0A1D3D] dark:text-white truncate">
                             {r.teamA}
                           </p>
-                          <p className="font-mono text-2xl font-black text-blue-700 dark:text-blue-400 tabular-nums">
-                            {stats.winsA} <span className="text-xs font-normal text-slate-500">wins</span>
+                          <p className="font-mono text-xl sm:text-2xl font-black text-blue-700 dark:text-blue-400 tabular-nums">
+                            {stats.winsA}{' '}
+                            <span className="text-[11px] sm:text-xs font-normal text-slate-500">wins</span>
                           </p>
-                          <p className="text-[11px] text-slate-500 font-mono">
+                          <p className="text-[10px] sm:text-[11px] text-slate-500 font-mono">
                             High: {stats.highA || '—'}
                           </p>
                         </div>
 
-                        <div className="space-y-1 text-right">
-                          <p className="font-display text-sm sm:text-base font-bold text-[#0A1D3D] dark:text-white truncate">
+                        <div className="space-y-0.5 sm:space-y-1 text-right">
+                          <p className="font-display text-xs sm:text-base font-bold text-[#0A1D3D] dark:text-white truncate">
                             {r.teamB}
                           </p>
-                          <p className="font-mono text-2xl font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
-                            {stats.winsB} <span className="text-xs font-normal text-slate-500">wins</span>
+                          <p className="font-mono text-xl sm:text-2xl font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
+                            {stats.winsB}{' '}
+                            <span className="text-[11px] sm:text-xs font-normal text-slate-500">wins</span>
                           </p>
-                          <p className="text-[11px] text-slate-500 font-mono">
+                          <p className="text-[10px] sm:text-[11px] text-slate-500 font-mono">
                             High: {stats.highB || '—'}
                           </p>
                         </div>
                       </div>
 
-                      {/* Head-to-Head Win Proportion Bar */}
                       {stats.completedCount > 0 ? (
                         <div className="space-y-1">
                           <div className="h-2 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden flex">
@@ -418,7 +402,11 @@ export function RivalriesView({
                           </div>
                           <div className="flex justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
                             <span>{winPctA}%</span>
-                            {stats.ties > 0 && <span>{stats.ties} tie{stats.ties > 1 ? 's' : ''}</span>}
+                            {stats.ties > 0 && (
+                              <span>
+                                {stats.ties} tie{stats.ties > 1 ? 's' : ''}
+                              </span>
+                            )}
                             <span>{winPctB}%</span>
                           </div>
                         </div>
@@ -428,62 +416,24 @@ export function RivalriesView({
                         </p>
                       )}
                     </div>
-
-                    {/* Recent Encounters List */}
-                    <div className="space-y-2">
-                      <p className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                        Recent Encounters ({stats.encounters.length})
-                      </p>
-                      {stats.encounters.length > 0 ? (
-                        <div className="space-y-1.5 max-h-44 overflow-y-auto no-scrollbar pr-1">
-                          {stats.encounters.slice(0, 3).map((match) => (
-                            <div
-                              key={match.id}
-                              className="bg-white dark:bg-[#070E20] border border-slate-200 dark:border-slate-800 rounded-lg p-2.5 flex items-center justify-between text-xs gap-2"
-                            >
-                              <div className="min-w-0">
-                                <p className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-                                  {match.resultText || `${match.innings1.battingTeam} vs ${match.innings1.bowlingTeam}`}
-                                </p>
-                                <p className="text-[11px] text-slate-400">
-                                  {new Date(match.updatedAtMs || match.createdAtMs).toLocaleDateString()} · {match.venue || match.format}
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => onOpenMatch(match, 'scorecard')}
-                                className="px-2.5 py-1 bg-slate-100 hover:bg-blue-100 hover:text-blue-900 dark:bg-slate-800 dark:hover:bg-blue-900/60 text-slate-700 dark:text-slate-300 font-medium rounded text-[11px] whitespace-nowrap shrink-0 transition-colors"
-                              >
-                                Scorecard
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-xs text-slate-400 dark:text-slate-500">
-                          Matches between {r.teamA} and {r.teamB} will automatically populate here.
-                        </p>
-                      )}
-                    </div>
                   </div>
 
-                  {/* Actions Footer */}
-                  <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                  <div className="pt-3 sm:pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2.5 sm:gap-3">
                     <button
                       type="button"
-                      onClick={() => setComparisonModalRivalry(r)}
-                      className="min-h-[38px] px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5"
+                      onClick={() => onOpenComparison(r)}
+                      className="min-h-[36px] sm:min-h-[38px] px-3 sm:px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] sm:text-xs font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
                     >
                       <BarChart3 className="w-3.5 h-3.5" />
-                      <span>Player Comparisons</span>
+                      <span>Player Comparison</span>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => onStartMatchWithTeams(r.teamA, r.teamB)}
-                      className="min-h-[38px] px-4 py-1.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs"
+                      onClick={() => onStartRivalryMatch(r.teamA, r.teamB)}
+                      className="min-h-[36px] sm:min-h-[38px] px-3.5 sm:px-4 py-1.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-[11px] sm:text-xs font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs"
                     >
-                      <span>Play Match</span>
+                      <span>Start Match</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -506,12 +456,16 @@ export function RivalriesView({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Swords className="w-5 h-5 text-blue-700 dark:text-blue-400" />
-                <h3 id="create-rivalry-title" className="font-display text-lg font-bold text-[#0A1D3D] dark:text-white">
-                  Create New Rivalry
+                <h3
+                  id="create-rivalry-title"
+                  className="font-display text-lg font-bold text-[#0A1D3D] dark:text-white"
+                >
+                  Create Rivalry
                 </h3>
               </div>
               <button
                 type="button"
+                aria-label="Close modal"
                 onClick={() => setCreateModalOpen(false)}
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg"
               >
@@ -525,10 +479,10 @@ export function RivalriesView({
               </p>
             )}
 
-            <form onSubmit={handleCreateRivalry} className="space-y-4">
+            <form onSubmit={handleCreateSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Rivalry Title (Optional)
+                  Rivalry Name (Optional)
                   <input
                     type="text"
                     maxLength={80}
@@ -612,9 +566,10 @@ export function RivalriesView({
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[40px] px-5 py-2 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs font-semibold rounded-xl transition-colors"
+                  disabled={isSaving}
+                  className="min-h-[40px] px-5 py-2 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 disabled:opacity-60 text-white text-xs font-semibold rounded-xl transition-colors"
                 >
-                  Save Rivalry
+                  {isSaving ? 'Saving...' : 'Save Rivalry'}
                 </button>
               </div>
             </form>
@@ -622,101 +577,6 @@ export function RivalriesView({
         </div>
       )}
 
-      {/* 5. Player Comparison Modal */}
-      {comparisonData && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="comparison-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
-        >
-          <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 max-w-2xl w-full max-h-[90vh] overflow-y-auto space-y-6 shadow-2xl relative">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-xs font-semibold text-blue-700 dark:text-blue-400 uppercase tracking-wider">
-                  Player Comparison
-                </span>
-                <h3 id="comparison-modal-title" className="font-display text-xl font-bold text-[#0A1D3D] dark:text-white">
-                  {comparisonData.rivalry.name} Top Performers
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setComparisonModalRivalry(null)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Top Batters */}
-            <div className="space-y-3">
-              <div className="flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-amber-500" />
-                <h4 className="font-display text-sm font-bold text-[#0A1D3D] dark:text-white uppercase tracking-wider">
-                  Leading Run Scorers in this Rivalry
-                </h4>
-              </div>
-              {comparisonData.topBatters.length > 0 ? (
-                <div className="bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
-                  {comparisonData.topBatters.map((b) => (
-                    <div key={b.name} className="p-3 flex items-center justify-between text-xs">
-                      <div>
-                        <span className="font-bold text-[#0A1D3D] dark:text-white mr-2">{b.name}</span>
-                        <span className="text-slate-400 text-[11px]">({b.team})</span>
-                      </div>
-                      <div className="font-mono tabular-nums text-right">
-                        <span className="font-bold text-slate-900 dark:text-white mr-3">{b.runs} runs</span>
-                        <span className="text-slate-400 text-[11px]">{b.balls} balls · {b.fours} 4s · {b.sixes} 6s</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-slate-400">No batting innings recorded in this series yet.</p>
-              )}
-            </div>
-
-            {/* Top Bowlers */}
-            <div className="space-y-3">
-              <div className="flex items-center gap-2">
-                <BarChart3 className="w-4 h-4 text-blue-500" />
-                <h4 className="font-display text-sm font-bold text-[#0A1D3D] dark:text-white uppercase tracking-wider">
-                  Leading Wicket Takers in this Rivalry
-                </h4>
-              </div>
-              {comparisonData.topBowlers.length > 0 ? (
-                <div className="bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
-                  {comparisonData.topBowlers.map((bw) => (
-                    <div key={bw.name} className="p-3 flex items-center justify-between text-xs">
-                      <div>
-                        <span className="font-bold text-[#0A1D3D] dark:text-white mr-2">{bw.name}</span>
-                        <span className="text-slate-400 text-[11px]">({bw.team})</span>
-                      </div>
-                      <div className="font-mono tabular-nums text-right">
-                        <span className="font-bold text-slate-900 dark:text-white mr-3">{bw.wickets} wkts</span>
-                        <span className="text-slate-400 text-[11px]">{bw.runs} runs · {bw.overs.toFixed(1)} overs</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-slate-400">No bowling figures recorded in this series yet.</p>
-              )}
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setComparisonModalRivalry(null)}
-                className="min-h-[40px] px-5 py-2 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs font-semibold rounded-xl transition-colors"
-              >
-                Close Comparison
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

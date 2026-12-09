@@ -1,4 +1,4 @@
-import { useState, FormEvent } from 'react';
+import { useEffect, useState, FormEvent } from 'react';
 import { User } from 'firebase/auth';
 import { ArrowLeft, ArrowRight, LogIn } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -58,6 +58,18 @@ export function NewMatchSetup({
   const [opener2Name, setOpener2Name] = useState('');
   const [openingBowlerName, setOpeningBowlerName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    setIsSubmitting(false);
+    if (initialTeams) {
+      setTeamAName(initialTeams.teamA);
+      setTeamBName(initialTeams.teamB);
+      setTeamAShort('');
+      setTeamBShort('');
+      setActiveStep('teams');
+      setFormError(null);
+    }
+  }, [initialTeams]);
 
   const activeIndex = SETUP_TABS.findIndex((t) => t.id === activeStep);
 
@@ -169,13 +181,13 @@ export function NewMatchSetup({
     tossTeam === 'A' ? teamAName.trim() || 'Team A' : teamBName.trim() || 'Team B';
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-10 pb-24 md:pb-12 space-y-6">
+    <div className="max-w-3xl mx-auto px-3.5 sm:px-6 py-4 sm:py-10 pb-24 md:pb-12 space-y-4 sm:space-y-6">
       {/* Page Header */}
       <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0A1D3D] dark:text-white">
+        <h1 className="font-display text-xl sm:text-3xl font-bold tracking-tight text-[#0A1D3D] dark:text-white">
           Start a New Match
         </h1>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+        <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
           Configure competing teams, overs limit, coin toss, and opening players to launch the live scoring console.
         </p>
       </div>
@@ -184,16 +196,16 @@ export function NewMatchSetup({
       <form
         onSubmit={handleSubmit}
         noValidate
-        className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6 shadow-sm"
+        className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-8 flex flex-col justify-between gap-5 sm:gap-6 shadow-sm"
       >
-          <div className="space-y-6">
-            <div className="space-y-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="space-y-4 sm:space-y-6">
+            <div className="space-y-3 sm:space-y-4 pb-3 sm:pb-4 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h2 className="font-display text-xl font-bold text-[#0A1D3D] dark:text-white">
+                  <h2 className="font-display text-base sm:text-xl font-bold text-[#0A1D3D] dark:text-white">
                     Start a New Match
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     Step {activeIndex + 1} of {SETUP_TABS.length}
                   </p>
                 </div>
@@ -631,13 +643,15 @@ export function NewMatchSetup({
                 <button
                   key="btn-start-match"
                   type="button"
+                  disabled={isSubmitting}
                   onClick={handleStartMatchClick}
-                  className="min-h-[44px] px-6 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+                  className="min-h-[44px] px-6 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
                 >
-                  <span>Start Match</span>
+                  <span>{isSubmitting ? 'Starting...' : 'Start Match'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               )}
+            </div>
           </div>
         </form>
     </div>

@@ -353,8 +353,10 @@ export function buildBallLabel(input: RecordBallInput): string {
   const { batsmanRuns, extraType, extraRuns = 0, isWicket } = input;
   if (isWicket) {
     const total = batsmanRuns + extraRuns;
-    if (extraType === 'wide') return `W+${extraRuns}wd`;
-    if (extraType === 'noball') return `W+${batsmanRuns}nb`;
+    if (extraType === 'wide') return extraRuns > 1 ? `W+${extraRuns}wd` : 'W+wd';
+    if (extraType === 'noball') return batsmanRuns > 0 ? `W+${batsmanRuns}nb` : 'W+nb';
+    if (extraType === 'bye') return extraRuns > 0 ? `W+${extraRuns}b` : 'W+b';
+    if (extraType === 'legbye') return extraRuns > 0 ? `W+${extraRuns}lb` : 'W+lb';
     return total > 0 ? `W+${total}` : 'W';
   }
   if (extraType === 'wide') return extraRuns > 1 ? `${extraRuns}wd` : 'wd';
@@ -388,7 +390,7 @@ export function applyBallToMatch(match: CricketMatch, input: RecordBallInput): C
     extraRuns = Math.max(1, extraRuns || 1);
   } else if (input.extraType === 'bye' || input.extraType === 'legbye') {
     batsmanRuns = 0;
-    extraRuns = Math.max(1, extraRuns || 1);
+    extraRuns = input.isWicket ? Math.max(0, extraRuns) : Math.max(1, extraRuns || 1);
   } else {
     extraRuns = 0;
   }

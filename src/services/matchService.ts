@@ -13,7 +13,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { CricketMatch, InningsData } from '../types/cricket';
+import { CricketMatch, InningsData, Rivalry } from '../types/cricket';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
 function safeInt(val: unknown, min: number, max: number): number {
@@ -590,6 +590,77 @@ export function subscribeToSharedMatch(
       const msg = error instanceof Error ? error.message : String(error);
       console.error('Shared match subscription error:', msg);
       onData(null, 'This live share link is private or currently unavailable.');
+    }
+  );
+}
+
+export async function createRivalryInFirestore(
+  rivalry: Rivalry,
+  uid: string
+): Promise<void> {
+  const path = `rivalries/${rivalry.id}`;
+  const teamA = (rivalry.teamA || 'Team A').trim().slice(0, 60) || 'Team A';
+  const teamB = (rivalry.teamB || 'Team B').trim().slice(0, 60) || 'Team B';
+  const name = (rivalry.name || `${teamA} vs ${teamB}`).trim().slice(0, 80) || `${teamA} vs ${teamB}`;
+  const description = String(rivalry.description || '').trim().slice(0, 200);
+
+  const payload = {
+    ownerId: uid,
+    name,
+    teamA,
+    teamB,
+    description,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'rivalries', rivalry.id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteRivalryFromFirestore(rivalryId: string): Promise<void> {
+  const path = `rivalries/${rivalryId}`;
+  try {
+    await deleteDoc(doc(db, 'rivalries', rivalryId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeToUserRivalries(
+  uid: string,
+  onData: (rivalries: Rivalry[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const path = 'rivalries';
+  const q = query(collection(db, path), where('ownerId', '==', uid), limit(100));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: Rivalry[] = snapshot.docs.map((docSnap) => {
+        const d = docSnap.data() as Record<string, unknown>;
+        const desc = String(d.description || '').trim();
+        return {
+          id: docSnap.id,
+          ownerId: String(d.ownerId || uid),
+          name: String(d.name || `${d.teamA || 'Team A'} vs ${d.teamB || 'Team B'}`),
+          teamA: String(d.teamA || 'Team A'),
+          teamB: String(d.teamB || 'Team B'),
+          description: desc || undefined,
+          createdAtMs: timestampToMs(d.createdAt),
+          updatedAtMs: timestampToMs(d.updatedAt),
+        };
+      });
+      items.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      onData(items);
+    },
+    (error) => {
+      if (onError) onError(error);
+      handleFirestoreError(error, OperationType.LIST, path);
     }
   );
 }

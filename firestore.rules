@@ -54,5 +54,43 @@ service cloud.firestore {
 
       allow delete: if signedIn() && validId(matchId) && resource.data.ownerId == request.auth.uid;
     }
+
+    function isValidRivalry(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'teamA', 'teamB', 'description', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'teamA', 'teamB', 'description', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.teamA is string && data.teamA.size() >= 1 && data.teamA.size() <= 60
+        && data.teamB is string && data.teamB.size() >= 1 && data.teamB.size() <= 60
+        && data.description is string && data.description.size() <= 200;
+    }
+
+    match /rivalries/{rivalryId} {
+      allow get: if signedIn() && validId(rivalryId)
+        && (resource == null || resource.data.ownerId == request.auth.uid);
+
+      allow list: if signedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if signedIn() && validId(rivalryId)
+        && isValidRivalry(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if signedIn() && validId(rivalryId)
+        && isValidRivalry(request.resource.data)
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name',
+          'teamA',
+          'teamB',
+          'description',
+          'updatedAt'
+        ]);
+
+      allow delete: if signedIn() && validId(rivalryId) && resource.data.ownerId == request.auth.uid;
+    }
   }
 }

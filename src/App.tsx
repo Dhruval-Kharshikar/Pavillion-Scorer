@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import { ArrowLeft, Pencil, PlusCircle } from 'lucide-react';
+import { ArrowLeft, Pencil, PlusCircle, Trash2 } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { AuthGateModal } from './components/AuthGateModal';
 import { EditMatchModal } from './components/EditMatchModal';
@@ -12,22 +12,26 @@ import { MatchHistoryView } from './components/MatchHistoryView';
 import { MatchSummaryTab } from './components/MatchSummaryTab';
 import { NewMatchSetup } from './components/NewMatchSetup';
 import { RivalriesView } from './components/RivalriesView';
+import { RivalryComparisonView } from './components/RivalryComparisonView';
 import { ScorecardTab } from './components/ScorecardTab';
 import { ShareMatchModal } from './components/ShareMatchModal';
 import { AppSection, TopNav } from './components/TopNav';
 import { auth, googleProvider } from './services/firebase';
 import {
   createMatchInFirestore,
+  createRivalryInFirestore,
   deleteMatchFromFirestore,
+  deleteRivalryFromFirestore,
   getMatchCloudState,
   migrateMatchInFirestore,
   setMatchSharingInFirestore,
   subscribeToSharedMatch,
   subscribeToUserMatches,
+  subscribeToUserRivalries,
   syncUserProfile,
   updateMatchInFirestore,
 } from './services/matchService';
-import { CricketMatch, InningsData, NewMatchConfig } from './types/cricket';
+import { CricketMatch, InningsData, NewMatchConfig, Rivalry } from './types/cricket';
 import {
   applyBallToMatch,
   computeLiveResultText,
@@ -43,12 +47,13 @@ import {
   updateMatchDetails,
 } from './utils/scoringEngine';
 
-type ScoringTab = 'live' | 'scorecard' | 'matches';
+type ScoringTab = 'live' | 'scorecard';
 type SpectatorTab = 'live' | 'scorecard';
 type ArchivedTab = 'summary' | 'scorecard';
 type ThemeMode = 'light' | 'dark';
 
 const LOCAL_MATCH_STORAGE_KEY = 'pavilion_scorer_guest_match_v1';
+const LOCAL_RIVALRIES_STORAGE_KEY = 'pavilion_scorer_rivalries_guest_v1';
 const THEME_STORAGE_KEY = 'pavilion_scorer_theme_v1';
 
 function getSpectatorMatchIdFromUrl(): string | null {
@@ -58,18 +63,25 @@ function getSpectatorMatchIdFromUrl(): string | null {
   return raw && raw.trim() ? raw.trim() : null;
 }
 
+function getComparisonRivalryIdFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('rivalry');
+  return raw && raw.trim() ? raw.trim() : null;
+}
+
 const SECTION_ORDER: Record<AppSection, number> = {
   home: 0,
   start_match: 1,
   history: 2,
   rivalries: 3,
-  scorer: 4,
+  rivalry_comparison: 4,
+  scorer: 5,
 };
 
 const SCORING_TAB_ORDER: Record<ScoringTab, number> = {
   live: 0,
   scorecard: 1,
-  matches: 2,
 };
 
 const SPECTATOR_TAB_ORDER: Record<SpectatorTab, number> = {
@@ -118,6 +130,8 @@ export default function App() {
 
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [completionModalOpen, setCompletionModalOpen] = useState(false);
+  const [confirmDeleteActive, setConfirmDeleteActive] = useState(false);
+  const [isDeletingActive, setIsDeletingActive] = useState(false);
 
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [shareSelectedMatchId, setShareSelectedMatchId] = useState<string | null>(null);
@@ -133,7 +147,16 @@ export default function App() {
   const [spectatorTab, setSpectatorTab] = useState<SpectatorTab>('live');
   const [spectatorTabDirection, setSpectatorTabDirection] = useState<1 | -1>(1);
 
-  const [activeSection, setActiveSection] = useState<AppSection>('home');
+  const [comparisonRivalryId, setComparisonRivalryId] = useState<string | null>(() =>
+    getSpectatorMatchIdFromUrl() ? null : getComparisonRivalryIdFromUrl()
+  );
+
+  const [activeSection, setActiveSection] = useState<AppSection>(() => {
+    if (!getSpectatorMatchIdFromUrl() && getComparisonRivalryIdFromUrl()) {
+      return 'rivalry_comparison';
+    }
+    return 'home';
+  });
   const [sectionDirection, setSectionDirection] = useState<1 | -1>(1);
   const [scoringTab, setScoringTab] = useState<ScoringTab>('live');
   const [tabDirection, setTabDirection] = useState<1 | -1>(1);
@@ -144,9 +167,15 @@ export default function App() {
   const [archivedTabDirection, setArchivedTabDirection] = useState<1 | -1>(1);
 
   const navigateSection = useCallback(
-    (next: AppSection) => {
-      if (next === 'history') {
+    (next: AppSection, options?: { preserveArchivedMatch?: boolean }) => {
+      if (next === 'history' && !options?.preserveArchivedMatch) {
         setViewingArchivedMatch(null);
+      }
+      if (next !== 'rivalry_comparison') {
+        setComparisonRivalryId(null);
+        if (typeof window !== 'undefined' && getComparisonRivalryIdFromUrl()) {
+          window.history.pushState({}, '', window.location.pathname);
+        }
       }
       if (next === activeSection) return;
       setSectionDirection(SECTION_ORDER[next] >= SECTION_ORDER[activeSection] ? 1 : -1);
@@ -154,6 +183,46 @@ export default function App() {
     },
     [activeSection]
   );
+
+  const handleOpenRivalryComparison = useCallback(
+    (rivalry: Rivalry) => {
+      setComparisonRivalryId(rivalry.id);
+      if (typeof window !== 'undefined') {
+        const nextUrl = `${window.location.pathname}?rivalry=${encodeURIComponent(rivalry.id)}`;
+        window.history.pushState({ rivalryId: rivalry.id }, '', nextUrl);
+      }
+      setSectionDirection(1);
+      setActiveSection('rivalry_comparison');
+    },
+    []
+  );
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const nextSpecId = getSpectatorMatchIdFromUrl();
+      setSpectatorMatchId(nextSpecId);
+      if (nextSpecId) return;
+
+      const nextRivalryId = getComparisonRivalryIdFromUrl();
+      if (nextRivalryId) {
+        setComparisonRivalryId(nextRivalryId);
+        setSectionDirection(1);
+        setActiveSection('rivalry_comparison');
+      } else {
+        setComparisonRivalryId(null);
+        setActiveSection((prev) => {
+          if (prev === 'rivalry_comparison') {
+            setSectionDirection(-1);
+            return 'rivalries';
+          }
+          return prev;
+        });
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   const switchScoringTab = useCallback(
     (next: ScoringTab) => {
@@ -212,6 +281,18 @@ export default function App() {
 
   const [matchesHistory, setMatchesHistory] = useState<CricketMatch[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [rivalries, setRivalries] = useState<Rivalry[]>(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_RIVALRIES_STORAGE_KEY);
+      if (saved) return JSON.parse(saved) as Rivalry[];
+    } catch {
+      // Ignore parse errors
+    }
+    return [];
+  });
+  const [rivalriesLoading, setRivalriesLoading] = useState(false);
+  const [rivalriesError, setRivalriesError] = useState<string | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   const activeMatchRef = useRef<CricketMatch | null>(activeMatch);
@@ -227,6 +308,10 @@ export default function App() {
     activeMatchRef.current = activeMatch;
   }, [activeMatch]);
 
+  useEffect(() => {
+    setConfirmDeleteActive(false);
+  }, [activeMatch?.id, activeSection]);
+
   // Auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
@@ -240,11 +325,19 @@ export default function App() {
         }
       } else {
         setMatchesHistory([]);
+        setHistoryError(null);
+        setRivalriesError(null);
         cloudMatchIdsRef.current.clear();
         pendingCreatedIdsRef.current.clear();
         lockedCloudIdsRef.current.clear();
         legacyMismatchIdsRef.current.clear();
         historyLoadedRef.current = false;
+        try {
+          const saved = localStorage.getItem(LOCAL_RIVALRIES_STORAGE_KEY);
+          setRivalries(saved ? (JSON.parse(saved) as Rivalry[]) : []);
+        } catch {
+          setRivalries([]);
+        }
       }
     });
     return unsub;
@@ -254,6 +347,7 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !user) return;
     setHistoryLoading(true);
+    setHistoryError(null);
     const unsub = subscribeToUserMatches(
       user.uid,
       (items, schemaMismatchIds) => {
@@ -270,6 +364,7 @@ export default function App() {
         legacyMismatchIdsRef.current = schemaMismatchIds;
         historyLoadedRef.current = true;
         setMatchesHistory(items);
+        setHistoryError(null);
         setHistoryLoading(false);
 
         // If the active match was already completed in Firestore, sync local state so no further writes attempt to mutate a locked match
@@ -290,10 +385,41 @@ export default function App() {
       },
       () => {
         setHistoryLoading(false);
+        setHistoryError('Unable to load your matches from Firebase right now. Please try again.');
       }
     );
     return unsub;
   }, [authReady, user]);
+
+  // Real-time Rivalries subscription (only when authenticated)
+  useEffect(() => {
+    if (!authReady || !user) return;
+    setRivalriesLoading(true);
+    setRivalriesError(null);
+    const unsub = subscribeToUserRivalries(
+      user.uid,
+      (items) => {
+        setRivalries(items);
+        setRivalriesError(null);
+        setRivalriesLoading(false);
+      },
+      () => {
+        setRivalriesLoading(false);
+        setRivalriesError('Unable to load your rivalries from Firebase right now.');
+      }
+    );
+    return unsub;
+  }, [authReady, user]);
+
+  // Persist guest rivalries locally when signed out
+  useEffect(() => {
+    if (user) return;
+    try {
+      localStorage.setItem(LOCAL_RIVALRIES_STORAGE_KEY, JSON.stringify(rivalries));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [rivalries, user]);
 
   // Real-time read-only spectator subscription for ?live=<matchId> links
   useEffect(() => {
@@ -847,7 +973,7 @@ export default function App() {
       setArchivedTab(mappedArchived);
       setArchivedTabDirection(mappedArchived === 'scorecard' ? 1 : -1);
       setViewingArchivedMatch(match);
-      navigateSection('history');
+      navigateSection('history', { preserveArchivedMatch: true });
       return;
     }
     setViewingArchivedMatch(null);
@@ -896,27 +1022,62 @@ export default function App() {
       setArchivedTab('scorecard');
       setArchivedTabDirection(1);
       setViewingArchivedMatch(completed);
-      setSectionDirection(1);
-      navigateSection('history');
+      navigateSection('history', { preserveArchivedMatch: true });
     } else {
       navigateSection('history');
     }
   };
 
   const handleDeleteHistoryMatch = async (matchId: string) => {
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    lockedCloudIdsRef.current.add(matchId);
+    const wasActiveScoring =
+      activeMatchRef.current?.id === matchId && activeSection === 'scorer';
+
     try {
-      await deleteMatchFromFirestore(matchId);
+      const pendingWrite = writeQueueRef.current.get(matchId);
+      if (pendingWrite) {
+        await pendingWrite.catch(() => undefined);
+      }
+
+      if (user) {
+        const knownInCloud =
+          cloudMatchIdsRef.current.has(matchId) ||
+          matchesHistory.some((m) => m.id === matchId);
+        if (knownInCloud) {
+          await deleteMatchFromFirestore(matchId);
+        } else {
+          const cloudState = await getMatchCloudState(matchId);
+          if (cloudState.exists && cloudState.accessible) {
+            await deleteMatchFromFirestore(matchId);
+          }
+        }
+      }
+
       pendingCreatedIdsRef.current.delete(matchId);
       cloudMatchIdsRef.current.delete(matchId);
-      lockedCloudIdsRef.current.delete(matchId);
+      setMatchesHistory((prev) => prev.filter((m) => m.id !== matchId));
       if (viewingArchivedMatch?.id === matchId) {
         setViewingArchivedMatch(null);
+      }
+      if (shareSelectedMatchId === matchId) {
+        setShareSelectedMatchId(null);
       }
       if (activeMatchRef.current?.id === matchId) {
         clearCompletedLiveMatch();
       }
+      setConfirmDeleteActive(false);
+      setSyncNotice(null);
+      if (wasActiveScoring) {
+        navigateSection('home');
+      }
     } catch (err) {
+      lockedCloudIdsRef.current.delete(matchId);
       console.error('Delete match failed:', err);
+      setSyncNotice('Unable to delete match right now. Please try again.');
     }
   };
 
@@ -996,6 +1157,42 @@ export default function App() {
     navigateSection('start_match');
   };
 
+  const handleCreateRivalry = async (input: {
+    name: string;
+    teamA: string;
+    teamB: string;
+    description?: string;
+  }) => {
+    const newRivalry: Rivalry = {
+      id: makeId('rivalry'),
+      ownerId: user?.uid,
+      name: input.name.trim() || `${input.teamA.trim()} vs ${input.teamB.trim()}`,
+      teamA: input.teamA.trim(),
+      teamB: input.teamB.trim(),
+      description: input.description?.trim() || undefined,
+      createdAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+    };
+    if (user) {
+      await createRivalryInFirestore(newRivalry, user.uid);
+    } else {
+      setRivalries((prev) => [newRivalry, ...prev]);
+    }
+  };
+
+  const handleDeleteRivalry = async (rivalryId: string) => {
+    if (user) {
+      try {
+        await deleteRivalryFromFirestore(rivalryId);
+      } catch (err) {
+        console.error('Delete rivalry failed:', err);
+        setRivalriesError('Unable to delete rivalry right now.');
+      }
+    } else {
+      setRivalries((prev) => prev.filter((r) => r.id !== rivalryId));
+    }
+  };
+
   const activeLiveMatch = activeMatch;
   const isSpectatorMode = Boolean(spectatorMatchId);
 
@@ -1033,10 +1230,6 @@ export default function App() {
       <div className="min-h-screen bg-[#F4F7FB] dark:bg-[#060C1A] text-slate-900 dark:text-slate-100 transition-colors duration-150 overflow-x-hidden">
         <TopNav
           activeSection={activeSection}
-          hasActiveMatch={Boolean(
-            (activeLiveMatch && activeLiveMatch.status !== 'completed') ||
-              liveMatches.length > 0
-          )}
           user={user}
           authLoading={!authReady}
           theme={theme}
@@ -1047,7 +1240,7 @@ export default function App() {
           onToggleTheme={toggleTheme}
           onOpenShare={handleOpenShareModal}
           onExitSpectator={exitSpectatorView}
-          onNavigate={navigateSection}
+          onNavigate={(next) => navigateSection(next)}
           onOpenAuth={() => handleOpenAuth('login')}
           onSignOut={handleSignOut}
         />
@@ -1087,37 +1280,37 @@ export default function App() {
                   </div>
                 ) : (
                   <>
-                    <div className="border rounded-2xl p-5 sm:p-6 space-y-5 text-white bg-[#0A1D3D] border-[#163366] transition-colors duration-200">
-                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-blue-100/80">
-                            <span className="font-semibold text-white">
+                    <div className="border rounded-2xl p-4 sm:p-6 space-y-4 sm:space-y-5 text-white bg-[#0A1D3D] border-[#163366] transition-colors duration-200">
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+                        <div className="min-w-0">
+                          <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-blue-100/80 whitespace-nowrap overflow-hidden">
+                            <span className="font-semibold text-white shrink-0">
                               {spectatorMatch.format === 'CUSTOM'
                                 ? 'Custom'
                                 : spectatorMatch.format}
                             </span>
-                            <span aria-hidden="true">·</span>
-                            <span>{spectatorMatch.oversLimit} Overs</span>
+                            <span aria-hidden="true" className="shrink-0">·</span>
+                            <span className="shrink-0">{spectatorMatch.oversLimit} Ov</span>
                             {spectatorMatch.venue && (
                               <>
-                                <span aria-hidden="true">·</span>
-                                <span>{spectatorMatch.venue}</span>
+                                <span aria-hidden="true" className="shrink-0">·</span>
+                                <span className="min-w-0 truncate">{spectatorMatch.venue}</span>
                               </>
                             )}
-                            <span aria-hidden="true">·</span>
-                            <span>
+                            <span aria-hidden="true" className="shrink-0">·</span>
+                            <span className="shrink-0">
                               {spectatorMatch.status === 'completed'
                                 ? 'Final'
                                 : 'Live'}
                             </span>
-                            <span aria-hidden="true">·</span>
-                            <span>Read-Only</span>
+                            <span aria-hidden="true" className="shrink-0">·</span>
+                            <span className="shrink-0">Read-Only</span>
                           </div>
-                          <h1 className="mt-1 font-display text-xl sm:text-2xl font-bold text-white">
+                          <h1 className="mt-1 font-display text-lg sm:text-2xl font-bold text-white truncate">
                             {spectatorMatch.title}
                           </h1>
                           {spectatorMatch.resultText && (
-                            <p className="mt-1 text-sm text-blue-100">
+                            <p className="mt-1 text-xs sm:text-sm text-blue-100">
                               {spectatorMatch.resultText}
                             </p>
                           )}
@@ -1214,12 +1407,14 @@ export default function App() {
                   liveMatches={liveMatches}
                   completedMatches={completedMatches}
                   loading={historyLoading}
+                  error={historyError}
                   onStartMatch={() => {
                     setInitialNewMatchTeams(null);
                     navigateSection('start_match');
                   }}
                   onContinueMatch={handleOpenScorerMatch}
                   onViewScorecard={handleOpenHistoryMatch}
+                  onDeleteMatch={handleDeleteHistoryMatch}
                   onViewAllHistory={() => navigateSection('history')}
                   onViewRivalries={() => navigateSection('rivalries')}
                   onOpenAuth={handleOpenAuth}
@@ -1255,10 +1450,33 @@ export default function App() {
                 <RivalriesView
                   user={user}
                   matches={matchesHistory}
-                  loading={historyLoading}
+                  rivalries={rivalries}
+                  loading={historyLoading || rivalriesLoading}
+                  error={rivalriesError || historyError}
+                  onCreateRivalry={handleCreateRivalry}
+                  onDeleteRivalry={handleDeleteRivalry}
                   onStartRivalryMatch={handleStartMatchWithTeams}
-                  onOpenMatch={handleOpenHistoryMatch}
+                  onOpenComparison={handleOpenRivalryComparison}
                   onOpenAuth={handleOpenAuth}
+                />
+              </motion.div>
+            )}
+
+            {!isSpectatorMode && activeSection === 'rivalry_comparison' && (
+              <motion.div
+                key={`section-rivalry-comparison-${comparisonRivalryId || 'empty'}`}
+                initial={{ opacity: 0, x: sectionDirection * 28 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -sectionDirection * 28 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <RivalryComparisonView
+                  rivalry={
+                    rivalries.find((r) => r.id === comparisonRivalryId) || null
+                  }
+                  matches={matchesHistory}
+                  loading={historyLoading || rivalriesLoading}
+                  onBack={() => navigateSection('rivalries')}
                 />
               </motion.div>
             )}
@@ -1272,41 +1490,41 @@ export default function App() {
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               >
                 {viewingArchivedMatch ? (
-                  <div className="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-6 pb-10 space-y-5 sm:space-y-6">
-                    <div className="border rounded-2xl p-5 sm:p-6 space-y-5 text-white bg-[#0A1D3D] border-[#163366]">
-                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-blue-100/80">
-                            <span className="font-semibold text-white">
+                  <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-10 space-y-4 sm:space-y-6">
+                    <div className="border rounded-2xl p-4 sm:p-6 space-y-4 sm:space-y-5 text-white bg-[#0A1D3D] border-[#163366]">
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+                        <div className="min-w-0">
+                          <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-blue-100/80 whitespace-nowrap overflow-hidden">
+                            <span className="font-semibold text-white shrink-0">
                               {viewingArchivedMatch.format === 'CUSTOM'
                                 ? 'Custom'
                                 : viewingArchivedMatch.format}
                             </span>
-                            <span aria-hidden="true">·</span>
-                            <span>{viewingArchivedMatch.oversLimit} Overs</span>
+                            <span aria-hidden="true" className="shrink-0">·</span>
+                            <span className="shrink-0">{viewingArchivedMatch.oversLimit} Ov</span>
                             {viewingArchivedMatch.venue && (
                               <>
-                                <span aria-hidden="true">·</span>
-                                <span>{viewingArchivedMatch.venue}</span>
+                                <span aria-hidden="true" className="shrink-0">·</span>
+                                <span className="min-w-0 truncate">{viewingArchivedMatch.venue}</span>
                               </>
                             )}
-                            <span aria-hidden="true">·</span>
-                            <span>Final</span>
+                            <span aria-hidden="true" className="shrink-0">·</span>
+                            <span className="shrink-0">Final</span>
                           </div>
-                          <h1 className="mt-1 font-display text-xl sm:text-2xl font-bold text-white">
+                          <h1 className="mt-1 font-display text-lg sm:text-2xl font-bold text-white truncate">
                             {viewingArchivedMatch.title}
                           </h1>
                           {viewingArchivedMatch.resultText && (
-                            <p className="mt-1 text-sm text-blue-100">
+                            <p className="mt-1 text-xs sm:text-sm text-blue-100">
                               {viewingArchivedMatch.resultText}
                             </p>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
                           <button
                             type="button"
                             onClick={() => setViewingArchivedMatch(null)}
-                            className="min-h-[40px] px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-medium rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                            className="min-h-[36px] sm:min-h-[40px] px-3 sm:px-3.5 py-1.5 sm:py-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-[11px] sm:text-xs font-medium rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
                           >
                             <ArrowLeft className="w-3.5 h-3.5" />
                             <span>Back to Match History</span>
@@ -1317,7 +1535,7 @@ export default function App() {
                               setInitialNewMatchTeams(null);
                               navigateSection('start_match');
                             }}
-                            className="min-h-[40px] px-3.5 py-2 bg-white hover:bg-blue-100 text-[#0A1D3D] text-xs font-semibold rounded-xl transition-colors whitespace-nowrap"
+                            className="min-h-[36px] sm:min-h-[40px] px-3 sm:px-3.5 py-1.5 sm:py-2 bg-white hover:bg-blue-100 text-[#0A1D3D] text-[11px] sm:text-xs font-semibold rounded-xl transition-colors whitespace-nowrap"
                           >
                             Start a new match
                           </button>
@@ -1395,7 +1613,7 @@ export default function App() {
                           exit={{ opacity: 0, x: -archivedTabDirection * 24 }}
                           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                         >
-                          <ScorecardTab match={viewingArchivedMatch} />
+                          <ScorecardTab key={viewingArchivedMatch.id} match={viewingArchivedMatch} />
                         </motion.div>
                       )}
                     </AnimatePresence>
@@ -1405,6 +1623,7 @@ export default function App() {
                     user={user}
                     matches={matchesHistory}
                     loading={historyLoading}
+                    error={historyError}
                     onOpenMatch={handleOpenHistoryMatch}
                     onDeleteMatch={handleDeleteHistoryMatch}
                     onNewMatch={() => {
@@ -1477,7 +1696,7 @@ export default function App() {
                   <MatchCardList
                     matches={liveMatches}
                     onOpenMatch={handleOpenScorerMatch}
-                    onDeleteMatch={user ? handleDeleteHistoryMatch : undefined}
+                    onDeleteMatch={handleDeleteHistoryMatch}
                   />
                 ) : (
                   <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 sm:p-10 text-center">
@@ -1521,29 +1740,31 @@ export default function App() {
                 className="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-6 pb-10 space-y-5 sm:space-y-6"
               >
                 {/* Match Context Header — unified vibrant Navy theme across Live Score, Scorecard & Live Matches */}
-                <div className="border rounded-2xl p-5 sm:p-6 space-y-5 text-white bg-[#0A1D3D] border-[#163366] transition-colors duration-200">
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-blue-100/80">
-                        <span className="font-semibold text-white">
-                          {activeLiveMatch.format}
+                <div className="border rounded-2xl p-4 sm:p-6 space-y-4 sm:space-y-5 text-white bg-[#0A1D3D] border-[#163366] transition-colors duration-200">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+                    <div className="min-w-0">
+                      <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-blue-100/80 whitespace-nowrap overflow-hidden">
+                        <span className="font-semibold text-white shrink-0">
+                          {activeLiveMatch.format === 'CUSTOM'
+                            ? 'Custom'
+                            : activeLiveMatch.format}
                         </span>
-                        <span aria-hidden="true">·</span>
-                        <span>{activeLiveMatch.oversLimit} Overs</span>
+                        <span aria-hidden="true" className="shrink-0">·</span>
+                        <span className="shrink-0">{activeLiveMatch.oversLimit} Ov</span>
                         {activeLiveMatch.venue && (
                           <>
-                            <span aria-hidden="true">·</span>
-                            <span>{activeLiveMatch.venue}</span>
+                            <span aria-hidden="true" className="shrink-0">·</span>
+                            <span className="min-w-0 truncate">{activeLiveMatch.venue}</span>
                           </>
                         )}
-                        <span aria-hidden="true">·</span>
-                        <span>
+                        <span aria-hidden="true" className="shrink-0">·</span>
+                        <span className="shrink-0">
                           {activeLiveMatch.status === 'completed'
                             ? 'Final'
                             : 'Scoring Live'}
                         </span>
                       </div>
-                      <h1 className="mt-1 font-display text-xl sm:text-2xl font-bold text-white">
+                      <h1 className="mt-1 font-display text-lg sm:text-2xl font-bold text-white truncate">
                         {activeLiveMatch.title}
                       </h1>
                     </div>
@@ -1600,6 +1821,40 @@ export default function App() {
                           >
                             Finish Match
                           </button>
+
+                          {confirmDeleteActive ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isDeletingActive}
+                                onClick={async () => {
+                                  setIsDeletingActive(true);
+                                  await handleDeleteHistoryMatch(activeLiveMatch.id);
+                                  setIsDeletingActive(false);
+                                }}
+                                className="min-h-[40px] px-3.5 py-2 bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white text-xs font-semibold rounded-xl transition-colors whitespace-nowrap"
+                              >
+                                {isDeletingActive ? 'Deleting...' : 'Confirm Delete'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isDeletingActive}
+                                onClick={() => setConfirmDeleteActive(false)}
+                                className="min-h-[40px] px-3 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-medium rounded-xl transition-colors whitespace-nowrap"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteActive(true)}
+                              className="min-h-[40px] px-3.5 py-2 bg-red-500/15 hover:bg-red-500/25 text-red-200 hover:text-white border border-red-400/30 text-xs font-medium rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete Match</span>
+                            </button>
+                          )}
                         </>
                       )}
                     </div>
@@ -1609,27 +1864,16 @@ export default function App() {
                     <p className="text-xs text-amber-300">{syncNotice}</p>
                   )}
 
-                  {/* Three-Tab Bar with Sliding Active Pill: Live Score, Scorecard & Live Matches */}
+                  {/* Two-Tab Bar with Sliding Active Pill: Live Score & Scorecard */}
                   <div
                     role="tablist"
                     aria-label="Match Scoring Views"
-                    className="grid grid-cols-3 sm:flex items-center gap-1 p-1 bg-black/30 rounded-xl w-full sm:w-fit"
+                    className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-black/30 rounded-xl w-full sm:w-fit"
                   >
                     {(
                       [
-                        { id: 'live', label: 'Live Score', mobileLabel: 'Live Score' },
-                        { id: 'scorecard', label: 'Scorecard', mobileLabel: 'Scorecard' },
-                        {
-                          id: 'matches',
-                          label:
-                            liveMatches.length > 0
-                              ? `Live Matches (${liveMatches.length})`
-                              : 'Live Matches',
-                          mobileLabel:
-                            liveMatches.length > 0
-                              ? `Matches (${liveMatches.length})`
-                              : 'Matches',
-                        },
+                        { id: 'live', label: 'Live Score' },
+                        { id: 'scorecard', label: 'Scorecard' },
                       ] as const
                     ).map((tab) => {
                       const isActive = scoringTab === tab.id;
@@ -1640,7 +1884,7 @@ export default function App() {
                           role="tab"
                           aria-selected={isActive}
                           onClick={() => switchScoringTab(tab.id)}
-                          className={`relative sm:flex-initial min-h-[40px] px-1.5 sm:px-5 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                          className={`relative sm:flex-initial min-h-[40px] px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
                             isActive
                               ? 'text-[#0A1D3D]'
                               : 'text-white/75 hover:text-white'
@@ -1653,8 +1897,7 @@ export default function App() {
                               className="absolute inset-0 bg-white rounded-lg shadow-sm"
                             />
                           )}
-                          <span className="relative z-10 sm:hidden">{tab.mobileLabel}</span>
-                          <span className="relative z-10 hidden sm:inline">{tab.label}</span>
+                          <span className="relative z-10">{tab.label}</span>
                         </button>
                       );
                     })}
@@ -1700,54 +1943,6 @@ export default function App() {
                         match={activeLiveMatch}
                         onEditPlayerName={handleEditPlayerName}
                       />
-                    </motion.div>
-                  )}
-
-                  {scoringTab === 'matches' && (
-                    <motion.div
-                      key="tab-live-matches"
-                      initial={{ opacity: 0, x: tabDirection * 24 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={{ opacity: 0, x: -tabDirection * 24 }}
-                      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                      className="space-y-4"
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div>
-                          <h2 className="font-display text-lg font-bold text-[#0A1D3D] dark:text-white">
-                            Ongoing Matches
-                          </h2>
-                          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                            Switch between live matches or start another game.
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setInitialNewMatchTeams(null);
-                            navigateSection('start_match');
-                          }}
-                          className="min-h-[40px] px-4 py-2 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto"
-                        >
-                          <PlusCircle className="w-4 h-4" />
-                          <span>Start a new match</span>
-                        </button>
-                      </div>
-
-                      {liveMatches.length > 0 ? (
-                        <MatchCardList
-                          matches={liveMatches}
-                          activeMatchId={activeLiveMatch.id}
-                          onOpenMatch={handleOpenScorerMatch}
-                          onDeleteMatch={user ? handleDeleteHistoryMatch : undefined}
-                        />
-                      ) : (
-                        <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center">
-                          <p className="text-sm text-slate-600 dark:text-slate-300">
-                            No ongoing matches right now.
-                          </p>
-                        </div>
-                      )}
                     </motion.div>
                   )}
                 </AnimatePresence>

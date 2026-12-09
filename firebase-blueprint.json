@@ -166,6 +166,54 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Rivalry": {
+      "title": "Rivalry",
+      "description": "A user-managed cricket rivalry between two teams.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the rivalry owner."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display title for the rivalry."
+        },
+        "teamA": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "First participating team name."
+        },
+        "teamB": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Second participating team name."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional context notes for the series."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when rivalry was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when rivalry was last updated."
+        }
+      },
+      "required": ["ownerId", "name", "teamA", "teamB", "description", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -176,6 +224,10 @@
     "/matches/{matchId}": {
       "schema": { "$ref": "#/entities/CricketMatch" },
       "description": "Cricket matches scored and owned by authenticated users."
+    },
+    "/rivalries/{rivalryId}": {
+      "schema": { "$ref": "#/entities/Rivalry" },
+      "description": "Private head-to-head rivalries managed by authenticated users."
     }
   }
 }

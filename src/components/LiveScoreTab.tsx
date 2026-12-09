@@ -55,6 +55,36 @@ const DISMISSAL_OPTIONS: { value: DismissalType; label: string }[] = [
   { value: 'hit_wicket', label: 'Hit Wicket' },
 ];
 
+function getAllowedDismissals(extraMode: ExtraType): DismissalType[] {
+  switch (extraMode) {
+    case 'none':
+      return ['caught', 'bowled', 'lbw', 'run_out', 'stumped', 'hit_wicket'];
+    case 'wide':
+      return ['run_out', 'stumped', 'hit_wicket'];
+    case 'noball':
+    case 'bye':
+    case 'legbye':
+      return ['run_out'];
+    default:
+      return ['caught', 'bowled', 'lbw', 'run_out', 'stumped', 'hit_wicket'];
+  }
+}
+
+function getDismissalRuleNote(extraMode: ExtraType): string | null {
+  switch (extraMode) {
+    case 'wide':
+      return 'Wide delivery: Bowled, LBW, and Caught are not allowed.';
+    case 'noball':
+      return 'No Ball delivery: Bowled, LBW, Caught, Stumped, and Hit Wicket are not allowed (Run Out only).';
+    case 'bye':
+      return 'Bye delivery: Bowled, LBW, Caught, Stumped, and Hit Wicket are not allowed (Run Out only).';
+    case 'legbye':
+      return 'Leg Bye delivery: Bowled, LBW, Caught, Stumped, and Hit Wicket are not allowed (Run Out only).';
+    default:
+      return null;
+  }
+}
+
 const EXTRA_MODES: { id: ExtraType; label: string; hint: string }[] = [
   {
     id: 'none',
@@ -273,6 +303,10 @@ export function LiveScoreTab({
     const nextIdx = EXTRA_MODES.findIndex((m) => m.id === nextMode);
     setExtraSlideDir(nextIdx >= prevIdx ? 1 : -1);
     setExtraMode(nextMode);
+    const allowed = getAllowedDismissals(nextMode);
+    if (!allowed.includes(dismissalType)) {
+      setDismissalType(allowed[0]);
+    }
   };
 
   const requireBowlerSelected = (): boolean => {
@@ -329,6 +363,12 @@ export function LiveScoreTab({
   const handleOpenWicket = () => {
     if (readOnly || needsNextBatter || innings.isCompleted || match.status === 'completed') return;
     if (!requireBowlerSelected()) return;
+    if (!showWicketForm) {
+      const allowed = getAllowedDismissals(extraMode);
+      if (!allowed.includes(dismissalType)) {
+        setDismissalType(allowed[0]);
+      }
+    }
     setShowWicketForm((v) => !v);
   };
 
@@ -337,15 +377,38 @@ export function LiveScoreTab({
     if (readOnly || needsNextBatter || innings.isCompleted || match.status === 'completed') return;
     if (!requireBowlerSelected()) return;
 
+    const allowed = getAllowedDismissals(extraMode);
+    if (!allowed.includes(dismissalType)) {
+      setDismissalType(allowed[0]);
+      return;
+    }
+
+    const completedRuns = dismissalType === 'run_out' ? Math.max(0, wicketRuns) : 0;
     const dismissedBatterId =
       dismissalType === 'run_out' && runOutTarget === 'non_striker'
         ? innings.nonStrikerId
         : innings.strikerId;
 
+    let batsmanRuns = 0;
+    let extraRuns = 0;
+    if (extraMode === 'wide') {
+      batsmanRuns = 0;
+      extraRuns = 1 + completedRuns;
+    } else if (extraMode === 'noball') {
+      batsmanRuns = completedRuns;
+      extraRuns = 1;
+    } else if (extraMode === 'bye' || extraMode === 'legbye') {
+      batsmanRuns = 0;
+      extraRuns = completedRuns;
+    } else {
+      batsmanRuns = completedRuns;
+      extraRuns = 0;
+    }
+
     onRecordBall?.({
-      batsmanRuns: dismissalType === 'run_out' ? wicketRuns : 0,
-      extraType: extraMode === 'wide' || extraMode === 'noball' ? extraMode : 'none',
-      extraRuns: extraMode === 'wide' || extraMode === 'noball' ? 1 : 0,
+      batsmanRuns,
+      extraType: extraMode,
+      extraRuns,
       isWicket: true,
       dismissalType,
       dismissedBatterId,
@@ -534,10 +597,17 @@ export function LiveScoreTab({
                     onSubmit={handleWicketSubmit}
                     className="space-y-3 max-h-[55vh] overflow-y-auto pr-0.5"
                   >
-                    <div className="flex items-center justify-between">
-                      <h4 className="font-display text-sm font-bold text-[#0A1D3D] dark:text-white">
-                        Record Wicket
-                      </h4>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <h4 className="font-display text-sm font-bold text-[#0A1D3D] dark:text-white">
+                          Record Wicket
+                        </h4>
+                        {extraMode !== 'none' && (
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-50 dark:bg-blue-950/60 text-[#0A1D3D] dark:text-blue-200 border border-blue-200 dark:border-blue-800">
+                            {activeExtraObj.label}
+                          </span>
+                        )}
+                      </div>
                       <button
                         type="button"
                         onClick={() => setShowWicketForm(false)}
@@ -547,21 +617,42 @@ export function LiveScoreTab({
                       </button>
                     </div>
 
+                    {getDismissalRuleNote(extraMode) && (
+                      <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                        {getDismissalRuleNote(extraMode)}
+                      </p>
+                    )}
+
                     <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 sm:gap-2">
-                      {DISMISSAL_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => setDismissalType(opt.value)}
-                          className={`py-2 px-2 text-xs font-medium rounded-lg border transition-colors ${
-                            dismissalType === opt.value
-                              ? 'bg-red-700 hover:bg-red-600 text-white border-red-700'
-                              : 'bg-white dark:bg-[#070E20] text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-red-50 hover:border-red-300 dark:hover:bg-slate-800'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
+                      {DISMISSAL_OPTIONS.map((opt) => {
+                        const allowed = getAllowedDismissals(extraMode);
+                        const isAllowed = allowed.includes(opt.value);
+                        const isSelected = isAllowed && dismissalType === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            disabled={!isAllowed}
+                            onClick={() => {
+                              if (isAllowed) setDismissalType(opt.value);
+                            }}
+                            title={
+                              isAllowed
+                                ? opt.label
+                                : `${opt.label} is not allowed on a ${activeExtraObj.label} delivery`
+                            }
+                            className={`py-2 px-2 text-xs font-medium rounded-lg border transition-colors ${
+                              !isAllowed
+                                ? 'bg-slate-100 dark:bg-slate-900 text-slate-400 dark:text-slate-600 border-slate-200 dark:border-slate-800 opacity-45 cursor-not-allowed'
+                                : isSelected
+                                  ? 'bg-red-700 hover:bg-red-600 text-white border-red-700'
+                                  : 'bg-white dark:bg-[#070E20] text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-red-50 hover:border-red-300 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

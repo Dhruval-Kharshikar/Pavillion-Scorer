@@ -124,10 +124,12 @@ export interface NewMatchConfig {
 
 export interface Rivalry {
   id: string;
+  ownerId?: string;
   name: string;
   teamA: string;
   teamB: string;
   description?: string;
   createdAtMs: number;
+  updatedAtMs?: number;
 }
 
