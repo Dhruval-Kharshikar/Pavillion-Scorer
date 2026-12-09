@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import { ArrowLeft, Pencil, PlusCircle, Share2, Trash2 } from 'lucide-react';
+import { ArrowLeft, Pencil, PlusCircle, Share2, ShieldAlert, Trash2, X } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { AuthGateModal } from './components/AuthGateModal';
 import { EditMatchModal } from './components/EditMatchModal';
@@ -56,6 +56,8 @@ type ThemeMode = 'light' | 'dark';
 const LOCAL_MATCH_STORAGE_KEY = 'pavilion_scorer_guest_match_v1';
 const LOCAL_RIVALRIES_STORAGE_KEY = 'pavilion_scorer_rivalries_guest_v1';
 const THEME_STORAGE_KEY = 'pavilion_scorer_theme_v1';
+const SESSION_LAST_ACTIVITY_STORAGE_KEY = 'pavilion_scorer_last_activity_v1';
+const SESSION_INACTIVITY_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 
 function getSpectatorMatchIdFromUrl(): string | null {
   if (typeof window === 'undefined') return null;
@@ -128,6 +130,7 @@ export default function App() {
   const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('login');
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState<string | null>(null);
 
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [completionModalOpen, setCompletionModalOpen] = useState(false);
@@ -391,9 +394,94 @@ export default function App() {
     setConfirmDeleteActive(false);
   }, [activeMatch?.id, activeSection]);
 
+  const inactivityTimerRef = useRef<number | null>(null);
+  const lastActivityMsRef = useRef<number>(Date.now());
+  const inactivityLogoutInFlightRef = useRef(false);
+
+  const readStoredLastActivityMs = useCallback((): number | null => {
+    try {
+      const raw = localStorage.getItem(SESSION_LAST_ACTIVITY_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const writeStoredLastActivityMs = useCallback((ts: number) => {
+    lastActivityMsRef.current = ts;
+    try {
+      localStorage.setItem(SESSION_LAST_ACTIVITY_STORAGE_KEY, String(ts));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const clearStoredLastActivityMs = useCallback(() => {
+    try {
+      localStorage.removeItem(SESSION_LAST_ACTIVITY_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const triggerInactivityLogout = useCallback(async () => {
+    if (inactivityLogoutInFlightRef.current) return;
+    inactivityLogoutInFlightRef.current = true;
+    if (inactivityTimerRef.current !== null) {
+      window.clearTimeout(inactivityTimerRef.current);
+      inactivityTimerRef.current = null;
+    }
+    clearStoredLastActivityMs();
+    try {
+      await signOut(auth);
+      setEditModalOpen(false);
+      setShareModalOpen(false);
+      setCompletionModalOpen(false);
+      setViewingArchivedMatch(null);
+      setActiveMatch((prev) => {
+        if (prev && prev.ownerId !== 'local') {
+          try {
+            localStorage.removeItem(LOCAL_MATCH_STORAGE_KEY);
+          } catch {
+            // Ignore storage errors
+          }
+          return null;
+        }
+        return prev;
+      });
+      setActiveSection('home');
+      setSectionHistory([]);
+      setSyncNotice(null);
+      setSessionExpiredNotice(
+        'Your session ended after 5 minutes of inactivity for your security.'
+      );
+    } catch (err) {
+      console.error('Automatic inactivity sign-out failed:', err);
+    } finally {
+      inactivityLogoutInFlightRef.current = false;
+    }
+  }, [clearStoredLastActivityMs]);
+
   // Auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      if (nextUser) {
+        const storedLastActivity = readStoredLastActivityMs();
+        if (
+          storedLastActivity !== null &&
+          Date.now() - storedLastActivity >= SESSION_INACTIVITY_TIMEOUT_MS
+        ) {
+          setUser(null);
+          setAuthReady(true);
+          await triggerInactivityLogout();
+          return;
+        }
+        writeStoredLastActivityMs(Date.now());
+        setSessionExpiredNotice(null);
+      }
+
       setUser(nextUser);
       setAuthReady(true);
       if (nextUser) {
@@ -420,7 +508,121 @@ export default function App() {
       }
     });
     return unsub;
-  }, []);
+  }, [readStoredLastActivityMs, triggerInactivityLogout, writeStoredLastActivityMs]);
+
+  // 5-minute inactivity session monitor for signed-in users
+  useEffect(() => {
+    if (!user) {
+      if (inactivityTimerRef.current !== null) {
+        window.clearTimeout(inactivityTimerRef.current);
+        inactivityTimerRef.current = null;
+      }
+      return;
+    }
+
+    const scheduleExpiryCheck = () => {
+      if (inactivityTimerRef.current !== null) {
+        window.clearTimeout(inactivityTimerRef.current);
+        inactivityTimerRef.current = null;
+      }
+      const stored = readStoredLastActivityMs();
+      const effectiveLast = stored !== null ? Math.max(stored, lastActivityMsRef.current) : lastActivityMsRef.current;
+      const elapsed = Date.now() - effectiveLast;
+      if (elapsed >= SESSION_INACTIVITY_TIMEOUT_MS) {
+        void triggerInactivityLogout();
+        return;
+      }
+      const remaining = Math.max(0, SESSION_INACTIVITY_TIMEOUT_MS - elapsed);
+      inactivityTimerRef.current = window.setTimeout(() => {
+        const latestStored = readStoredLastActivityMs();
+        const latestEffective =
+          latestStored !== null
+            ? Math.max(latestStored, lastActivityMsRef.current)
+            : lastActivityMsRef.current;
+        if (Date.now() - latestEffective >= SESSION_INACTIVITY_TIMEOUT_MS) {
+          void triggerInactivityLogout();
+        } else {
+          scheduleExpiryCheck();
+        }
+      }, remaining);
+    };
+
+    const handleUserActivity = () => {
+      const now = Date.now();
+      const stored = readStoredLastActivityMs();
+      const effectiveLast = stored !== null ? Math.max(stored, lastActivityMsRef.current) : lastActivityMsRef.current;
+      if (now - effectiveLast >= SESSION_INACTIVITY_TIMEOUT_MS) {
+        void triggerInactivityLogout();
+        return;
+      }
+      if (now - lastActivityMsRef.current >= 5000) {
+        writeStoredLastActivityMs(now);
+        scheduleExpiryCheck();
+      }
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'hidden') return;
+      const stored = readStoredLastActivityMs();
+      const effectiveLast = stored !== null ? Math.max(stored, lastActivityMsRef.current) : lastActivityMsRef.current;
+      if (Date.now() - effectiveLast >= SESSION_INACTIVITY_TIMEOUT_MS) {
+        void triggerInactivityLogout();
+      } else {
+        scheduleExpiryCheck();
+      }
+    };
+
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key !== SESSION_LAST_ACTIVITY_STORAGE_KEY) return;
+      if (!e.newValue) return;
+      const parsed = Number(e.newValue);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        lastActivityMsRef.current = parsed;
+        scheduleExpiryCheck();
+      }
+    };
+
+    const initialLast = readStoredLastActivityMs() ?? Date.now();
+    writeStoredLastActivityMs(initialLast);
+    scheduleExpiryCheck();
+
+    const activityEvents: (keyof WindowEventMap)[] = [
+      'pointerdown',
+      'keydown',
+      'touchstart',
+      'scroll',
+      'mousemove',
+      'wheel',
+    ];
+    activityEvents.forEach((evt) =>
+      window.addEventListener(evt, handleUserActivity, { passive: true, capture: true })
+    );
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('storage', handleStorageSync);
+
+    const intervalId = window.setInterval(() => {
+      const stored = readStoredLastActivityMs();
+      const effectiveLast = stored !== null ? Math.max(stored, lastActivityMsRef.current) : lastActivityMsRef.current;
+      if (Date.now() - effectiveLast >= SESSION_INACTIVITY_TIMEOUT_MS) {
+        void triggerInactivityLogout();
+      }
+    }, 15000);
+
+    return () => {
+      if (inactivityTimerRef.current !== null) {
+        window.clearTimeout(inactivityTimerRef.current);
+        inactivityTimerRef.current = null;
+      }
+      window.clearInterval(intervalId);
+      activityEvents.forEach((evt) =>
+        window.removeEventListener(evt, handleUserActivity, { capture: true })
+      );
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('storage', handleStorageSync);
+    };
+  }, [user, readStoredLastActivityMs, triggerInactivityLogout, writeStoredLastActivityMs]);
 
   // Real-time Match History subscription (only when authenticated)
   useEffect(() => {
@@ -811,8 +1013,11 @@ export default function App() {
   const handleGoogleSignIn = async () => {
     setIsSigningIn(true);
     setAuthError(null);
+    setSessionExpiredNotice(null);
+    writeStoredLastActivityMs(Date.now());
     try {
       await signInWithPopup(auth, googleProvider);
+      writeStoredLastActivityMs(Date.now());
       setAuthModalOpen(false);
     } catch (err) {
       const msg =
@@ -825,6 +1030,8 @@ export default function App() {
 
   const handleSignOut = async () => {
     try {
+      clearStoredLastActivityMs();
+      setSessionExpiredNotice(null);
       await signOut(auth);
       setSyncNotice(null);
     } catch (err) {
@@ -1319,6 +1526,37 @@ export default function App() {
         />
 
         <main>
+          {sessionExpiredNotice && !user && (
+            <div className="max-w-7xl mx-auto px-3 sm:px-6 pt-3 sm:pt-4">
+              <div
+                role="alert"
+                className="bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm text-amber-900 dark:text-amber-100 shadow-xs"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <p className="truncate sm:whitespace-normal">{sessionExpiredNotice}</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAuth('login')}
+                    className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    Log in again
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Dismiss session expired notice"
+                    onClick={() => setSessionExpiredNotice(null)}
+                    className="p-1 text-amber-700 hover:text-amber-950 dark:text-amber-300 dark:hover:text-white rounded-md transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           <AnimatePresence mode="wait" initial={false} onExitComplete={scrollToTop}>
             {isSpectatorMode && (
               <motion.div
