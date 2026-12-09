@@ -77,7 +77,7 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
         <div
           role="tablist"
           aria-label="Innings Scorecard Views"
-          className="flex items-center gap-1 p-1 bg-slate-200/80 dark:bg-slate-800 rounded-xl w-full sm:w-fit"
+          className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full sm:w-fit"
         >
           <button
             type="button"
@@ -90,19 +90,19 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
             }}
             className={`relative flex-1 sm:flex-initial min-w-0 min-h-[40px] px-3 sm:px-5 py-2 text-[11px] sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
               selectedInnings === 1
-                ? 'text-white'
-                : 'text-slate-700 dark:text-slate-300 hover:text-[#0A1D3D] dark:hover:text-white'
+                ? 'text-blue-700 dark:text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             {selectedInnings === 1 && (
               <motion.span
                 layoutId="innings-switch-pill"
                 transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                className="absolute inset-0 bg-[#0A1D3D] dark:bg-blue-700 rounded-lg shadow-sm"
+                className="absolute inset-0 bg-white dark:bg-blue-700 rounded-lg shadow-sm border border-slate-200/80 dark:border-transparent"
               />
             )}
             <span className="relative z-10 block truncate">
-              {match.innings1.battingTeam} · {match.innings1.runs}/{match.innings1.wickets}
+              {match.innings1.battingTeam} | {match.innings1.runs}/{match.innings1.wickets}
             </span>
           </button>
           <button
@@ -116,19 +116,19 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
             }}
             className={`relative flex-1 sm:flex-initial min-w-0 min-h-[40px] px-3 sm:px-5 py-2 text-[11px] sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
               selectedInnings === 2
-                ? 'text-white'
-                : 'text-slate-700 dark:text-slate-300 hover:text-[#0A1D3D] dark:hover:text-white'
+                ? 'text-blue-700 dark:text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             {selectedInnings === 2 && (
               <motion.span
                 layoutId="innings-switch-pill"
                 transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                className="absolute inset-0 bg-[#0A1D3D] dark:bg-blue-700 rounded-lg shadow-sm"
+                className="absolute inset-0 bg-white dark:bg-blue-700 rounded-lg shadow-sm border border-slate-200/80 dark:border-transparent"
               />
             )}
             <span className="relative z-10 block truncate">
-              {match.innings2.battingTeam} · {match.innings2.runs}/{match.innings2.wickets}
+              {match.innings2.battingTeam} | {match.innings2.runs}/{match.innings2.wickets}
             </span>
           </button>
         </div>
@@ -143,22 +143,22 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
           className="space-y-6"
         >
-          {/* Batting Scorecard Table — matching Live Score navy theme & zero horizontal scroll */}
-          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-            <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-[#122B56] dark:bg-[#0D2144] text-white flex flex-wrap items-baseline justify-between gap-3">
+          {/* Batting Scorecard Table */}
+          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white flex flex-wrap items-baseline justify-between gap-3">
               <div className="min-w-0">
-                <h3 className="font-display text-base sm:text-lg font-bold text-white truncate">
+                <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
                   {innings.battingTeam} Batting
                 </h3>
-                <p className="text-[11px] sm:text-xs text-blue-200 mt-0.5">
+                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-blue-200 mt-0.5">
                   {selectedInnings === 1 ? '1st Innings' : '2nd Innings'}
-                  <span aria-hidden="true"> · </span>
+                  <span aria-hidden="true" className="text-slate-400 dark:text-slate-500"> | </span>
                   <span>
                     {formatOvers(innings.legalBalls)} / {match.oversLimit} overs
                   </span>
                 </p>
               </div>
-              <div className="font-mono text-lg sm:text-xl font-bold text-white tabular-nums shrink-0">
+              <div className="font-mono text-lg sm:text-xl font-bold text-slate-900 dark:text-white tabular-nums shrink-0">
                 {innings.runs}/{innings.wickets}
               </div>
             </div>
@@ -208,7 +208,7 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
                             <button
                               type="submit"
                               aria-label="Save batter name"
-                              className="p-1 rounded-md bg-[#0A1D3D] dark:bg-blue-700 text-white hover:bg-[#143366] transition-colors shrink-0"
+                              className="p-1 rounded-md bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white transition-colors shrink-0"
                             >
                               <Check className="w-3 h-3" />
                             </button>
@@ -293,33 +293,10 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
             </div>
           </section>
 
-          {/* Fall of Wickets */}
-          {innings.fallOfWickets.length > 0 && (
-            <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-              <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-[#122B56] dark:bg-[#0D2144] text-white">
-                <h3 className="font-display text-sm font-bold text-white">
-                  Fall of Wickets
-                </h3>
-              </div>
-              <div className="p-4 sm:p-5 flex flex-wrap gap-x-4 gap-y-2 text-[11px] sm:text-xs text-slate-600 dark:text-slate-300">
-                {innings.fallOfWickets.map((fow) => (
-                  <span key={fow.wicketNumber}>
-                    <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
-                      {fow.wicketNumber}-{fow.score}
-                    </span>{' '}
-                    <span>
-                      ({fow.batterName}, {fow.overDisplay} ov)
-                    </span>
-                  </span>
-                ))}
-              </div>
-            </section>
-          )}
-
           {/* Bowling Scorecard Table — NB and WD columns removed */}
-          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-            <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-[#122B56] dark:bg-[#0D2144] text-white">
-              <h3 className="font-display text-base sm:text-lg font-bold text-white truncate">
+          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
+              <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
                 {innings.bowlingTeam} Bowling
               </h3>
             </div>
@@ -363,7 +340,7 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
                             <button
                               type="submit"
                               aria-label="Save bowler name"
-                              className="p-1 rounded-md bg-[#0A1D3D] dark:bg-blue-700 text-white hover:bg-[#143366] transition-colors shrink-0"
+                              className="p-1 rounded-md bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white transition-colors shrink-0"
                             >
                               <Check className="w-3 h-3" />
                             </button>
@@ -417,13 +394,48 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
             </table>
           </section>
 
+          {/* Fall of Wickets Table */}
+          {innings.fallOfWickets.length > 0 && (
+            <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+              <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
+                <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                  Fall of Wickets
+                </h3>
+              </div>
+              <table className="w-full text-[11px] sm:text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070E20] text-[10px] sm:text-xs text-slate-500 dark:text-slate-400">
+                    <th className="py-2.5 pl-3 pr-2 sm:px-5 text-left font-medium">Batter</th>
+                    <th className="py-2.5 px-2 sm:px-4 text-right font-medium">Score</th>
+                    <th className="py-2.5 pl-2 pr-3 sm:px-5 text-right font-medium">Over</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {innings.fallOfWickets.map((fow) => (
+                    <tr key={fow.wicketNumber}>
+                      <td className="py-2.5 sm:py-3 pl-3 pr-2 sm:px-5 font-medium text-slate-900 dark:text-white truncate max-w-[160px] sm:max-w-none">
+                        {fow.batterName}
+                      </td>
+                      <td className="py-2.5 sm:py-3 px-2 sm:px-4 text-right font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+                        {fow.score}/{fow.wicketNumber}
+                      </td>
+                      <td className="py-2.5 sm:py-3 pl-2 pr-3 sm:px-5 text-right font-mono text-slate-600 dark:text-slate-300 tabular-nums">
+                        {fow.overDisplay}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
+
           {/* Over-by-Over Log Section */}
-          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-            <div className="px-5 py-3.5 bg-[#122B56] dark:bg-[#0D2144] text-white flex items-center justify-between">
-              <h3 className="font-display text-base font-bold text-white">
+          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+            <div className="px-5 py-3.5 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between">
+              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
                 Over-by-Over Log
               </h3>
-              <span className="text-xs font-mono text-blue-100 tabular-nums">
+              <span className="text-xs font-mono text-slate-500 dark:text-blue-100 tabular-nums">
                 {getOverSummaries(innings.balls).length} {getOverSummaries(innings.balls).length === 1 ? 'over' : 'overs'}
               </span>
             </div>
@@ -458,7 +470,7 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
                             </span>
                             <span className="font-mono text-slate-600 dark:text-slate-300 tabular-nums">
                               {ov.runs} {ov.runs === 1 ? 'run' : 'runs'}
-                              {ov.wickets > 0 ? ` · ${ov.wickets} wkt` : ''}
+                              {ov.wickets > 0 ? ` | ${ov.wickets} wkt` : ''}
                             </span>
                           </div>
                           <div className="flex flex-wrap gap-1.5">
@@ -469,7 +481,7 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
                                   ball.isWicket
                                     ? 'bg-red-700 text-white'
                                     : ball.batsmanRuns === 4 || ball.batsmanRuns === 6
-                                      ? 'bg-[#0A1D3D] dark:bg-blue-700 text-white'
+                                      ? 'bg-blue-600 dark:bg-blue-700 text-white'
                                       : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
                                 }`}
                               >
@@ -487,7 +499,7 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
                           <button
                             type="button"
                             onClick={() => setVisibleOversLimit(nextLimit)}
-                            className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/90 border border-blue-200/80 dark:border-blue-800/80 text-xs font-semibold text-[#0A1D3D] dark:text-blue-200 hover:bg-blue-100 dark:hover:bg-blue-900/80 transition-colors"
+                            className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/90 border border-blue-200/80 dark:border-blue-800/80 text-xs font-semibold text-blue-700 dark:text-blue-200 hover:bg-blue-100 dark:hover:bg-blue-900/80 transition-colors"
                           >
                             <span>
                               Scroll for earlier overs (up to{' '}
@@ -516,9 +528,9 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
           </section>
 
           {/* Extras Breakdown */}
-          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-            <div className="px-5 py-3.5 bg-[#122B56] dark:bg-[#0D2144] text-white">
-              <h3 className="font-display text-sm font-bold text-white">
+          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+            <div className="px-5 py-3.5 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
+              <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
                 Innings Extras &amp; Summary
               </h3>
             </div>

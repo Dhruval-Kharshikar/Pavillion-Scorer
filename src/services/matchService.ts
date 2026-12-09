@@ -14,6 +14,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { CricketMatch, InningsData, Rivalry } from '../types/cricket';
+import { deriveShortCode } from '../utils/scoringEngine';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
 function safeInt(val: unknown, min: number, max: number): number {
@@ -601,7 +602,8 @@ export async function createRivalryInFirestore(
   const path = `rivalries/${rivalry.id}`;
   const teamA = (rivalry.teamA || 'Team A').trim().slice(0, 60) || 'Team A';
   const teamB = (rivalry.teamB || 'Team B').trim().slice(0, 60) || 'Team B';
-  const name = (rivalry.name || `${teamA} vs ${teamB}`).trim().slice(0, 80) || `${teamA} vs ${teamB}`;
+  const defaultShortName = `${deriveShortCode(teamA) || teamA.slice(0, 3).toUpperCase()} vs ${deriveShortCode(teamB) || teamB.slice(0, 3).toUpperCase()}`;
+  const name = (rivalry.name || defaultShortName).trim().slice(0, 80) || defaultShortName;
   const description = String(rivalry.description || '').trim().slice(0, 200);
 
   const payload = {

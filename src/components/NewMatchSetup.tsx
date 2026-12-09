@@ -10,6 +10,7 @@ interface NewMatchSetupProps {
   user: User | null;
   onStartMatch: (config: NewMatchConfig) => void;
   onOpenAuth: (mode: 'login' | 'signup') => void;
+  onBack: () => void;
   initialTeams?: { teamA: string; teamB: string } | null;
 }
 
@@ -33,6 +34,7 @@ export function NewMatchSetup({
   user,
   onStartMatch,
   onOpenAuth,
+  onBack,
   initialTeams,
 }: NewMatchSetupProps) {
   const [activeStep, setActiveStep] = useState<SetupStep>('teams');
@@ -184,6 +186,15 @@ export function NewMatchSetup({
     <div className="max-w-3xl mx-auto px-3.5 sm:px-6 py-4 sm:py-10 pb-24 md:pb-12 space-y-4 sm:space-y-6">
       {/* Page Header */}
       <div>
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Go back"
+          title="Go back"
+          className="mb-1.5 p-1.5 -ml-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
+        >
+          <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+        </button>
         <h1 className="font-display text-xl sm:text-3xl font-bold tracking-tight text-[#0A1D3D] dark:text-white">
           Start a New Match
         </h1>
@@ -203,7 +214,7 @@ export function NewMatchSetup({
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h2 className="font-display text-base sm:text-xl font-bold text-[#0A1D3D] dark:text-white">
-                    Start a New Match
+                    Match Setup
                   </h2>
                   <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     Step {activeIndex + 1} of {SETUP_TABS.length}
@@ -228,15 +239,15 @@ export function NewMatchSetup({
                       onClick={() => goToStep(tab.id)}
                       className={`relative min-h-[40px] px-2 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                         isActive
-                          ? 'text-white'
-                          : 'text-slate-600 dark:text-slate-300 hover:text-[#0A1D3D] dark:hover:text-white'
+                          ? 'text-blue-700 dark:text-white'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
                       {isActive && (
                         <motion.span
                           layoutId="new-match-tab-pill"
                           transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                          className="absolute inset-0 bg-[#0A1D3D] dark:bg-blue-700 rounded-lg shadow-sm"
+                          className="absolute inset-0 bg-white dark:bg-blue-700 rounded-lg shadow-sm border border-slate-200/80 dark:border-transparent"
                         />
                       )}
                       <span className="relative z-10 block truncate sm:hidden">
@@ -466,7 +477,7 @@ export function NewMatchSetup({
                             onClick={() => setTossTeam('A')}
                             className={`min-h-[44px] px-3 py-2 text-xs font-medium rounded-xl border transition-colors truncate ${
                               tossTeam === 'A'
-                                ? 'bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white border-[#0A1D3D] dark:border-blue-700'
+                                ? 'bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white border-blue-600 dark:border-blue-700'
                                 : 'bg-white dark:bg-[#070E20] text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-blue-50 hover:border-blue-800 dark:hover:bg-slate-800'
                             }`}
                           >
@@ -477,7 +488,7 @@ export function NewMatchSetup({
                             onClick={() => setTossTeam('B')}
                             className={`min-h-[44px] px-3 py-2 text-xs font-medium rounded-xl border transition-colors truncate ${
                               tossTeam === 'B'
-                                ? 'bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white border-[#0A1D3D] dark:border-blue-700'
+                                ? 'bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white border-blue-600 dark:border-blue-700'
                                 : 'bg-white dark:bg-[#070E20] text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-blue-50 hover:border-blue-800 dark:hover:bg-slate-800'
                             }`}
                           >
@@ -496,7 +507,7 @@ export function NewMatchSetup({
                             onClick={() => setTossDecision('bat')}
                             className={`min-h-[44px] px-3 py-2 text-xs font-medium rounded-xl border transition-colors ${
                               tossDecision === 'bat'
-                                ? 'bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white border-[#0A1D3D] dark:border-blue-700'
+                                ? 'bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white border-blue-600 dark:border-blue-700'
                                 : 'bg-white dark:bg-[#070E20] text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-blue-50 hover:border-blue-800 dark:hover:bg-slate-800'
                             }`}
                           >
@@ -507,7 +518,7 @@ export function NewMatchSetup({
                             onClick={() => setTossDecision('bowl')}
                             className={`min-h-[44px] px-3 py-2 text-xs font-medium rounded-xl border transition-colors ${
                               tossDecision === 'bowl'
-                                ? 'bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white border-[#0A1D3D] dark:border-blue-700'
+                                ? 'bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white border-blue-600 dark:border-blue-700'
                                 : 'bg-white dark:bg-[#070E20] text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-blue-50 hover:border-blue-800 dark:hover:bg-slate-800'
                             }`}
                           >
@@ -634,7 +645,7 @@ export function NewMatchSetup({
                   key="btn-next-step"
                   type="button"
                   onClick={handleNextStep}
-                  className="min-h-[44px] px-5 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+                  className="min-h-[44px] px-5 py-2.5 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
                 >
                   <span>Next</span>
                   <ArrowRight className="w-4 h-4" />
@@ -645,7 +656,7 @@ export function NewMatchSetup({
                   type="button"
                   disabled={isSubmitting}
                   onClick={handleStartMatchClick}
-                  className="min-h-[44px] px-6 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+                  className="min-h-[44px] px-6 py-2.5 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
                 >
                   <span>{isSubmitting ? 'Starting...' : 'Start Match'}</span>
                   <ArrowRight className="w-4 h-4" />

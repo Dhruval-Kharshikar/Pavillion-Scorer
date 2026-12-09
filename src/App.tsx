@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import { ArrowLeft, Pencil, PlusCircle, Trash2 } from 'lucide-react';
+import { ArrowLeft, Pencil, PlusCircle, Share2, Trash2 } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { AuthGateModal } from './components/AuthGateModal';
 import { EditMatchModal } from './components/EditMatchModal';
@@ -40,6 +40,7 @@ import {
   createInitialInnings,
   createNewMatch,
   EditMatchDetailsInput,
+  getShortTeamName,
   makeId,
   RecordBallInput,
   renamePlayerInMatch,
@@ -165,9 +166,40 @@ export default function App() {
     useState<CricketMatch | null>(null);
   const [archivedTab, setArchivedTab] = useState<ArchivedTab>('summary');
   const [archivedTabDirection, setArchivedTabDirection] = useState<1 | -1>(1);
+  const [sectionHistory, setSectionHistory] = useState<AppSection[]>([]);
+
+  const scrollToTop = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if ('scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual';
+    }
+    scrollToTop();
+  }, [scrollToTop]);
+
+  useEffect(() => {
+    scrollToTop();
+    const rafId = window.requestAnimationFrame(() => {
+      scrollToTop();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [activeSection, viewingArchivedMatch?.id, spectatorMatchId, comparisonRivalryId, scrollToTop]);
 
   const navigateSection = useCallback(
-    (next: AppSection, options?: { preserveArchivedMatch?: boolean }) => {
+    (
+      next: AppSection,
+      options?: {
+        preserveArchivedMatch?: boolean;
+        isBack?: boolean;
+        resetHistoryToHome?: boolean;
+      }
+    ) => {
       if (next === 'history' && !options?.preserveArchivedMatch) {
         setViewingArchivedMatch(null);
       }
@@ -177,11 +209,21 @@ export default function App() {
           window.history.pushState({}, '', window.location.pathname);
         }
       }
+      scrollToTop();
+      if (next === 'home') {
+        setSectionHistory([]);
+      } else if (options?.resetHistoryToHome) {
+        setSectionHistory(['home']);
+      } else if (!options?.isBack && next !== activeSection) {
+        setSectionHistory((prev) =>
+          prev[prev.length - 1] === activeSection ? prev : [...prev, activeSection]
+        );
+      }
       if (next === activeSection) return;
       setSectionDirection(SECTION_ORDER[next] >= SECTION_ORDER[activeSection] ? 1 : -1);
       setActiveSection(next);
     },
-    [activeSection]
+    [activeSection, scrollToTop]
   );
 
   const handleOpenRivalryComparison = useCallback(
@@ -191,10 +233,16 @@ export default function App() {
         const nextUrl = `${window.location.pathname}?rivalry=${encodeURIComponent(rivalry.id)}`;
         window.history.pushState({ rivalryId: rivalry.id }, '', nextUrl);
       }
+      scrollToTop();
+      if (activeSection !== 'rivalry_comparison') {
+        setSectionHistory((prev) =>
+          prev[prev.length - 1] === activeSection ? prev : [...prev, activeSection]
+        );
+      }
       setSectionDirection(1);
       setActiveSection('rivalry_comparison');
     },
-    []
+    [activeSection, scrollToTop]
   );
 
   useEffect(() => {
@@ -267,6 +315,37 @@ export default function App() {
     window.history.replaceState({}, '', window.location.pathname);
     setSpectatorMatchId(null);
   }, []);
+
+  const handleGoBack = useCallback(() => {
+    if (spectatorMatchId) {
+      exitSpectatorView();
+      return;
+    }
+    if (activeSection === 'history' && viewingArchivedMatch) {
+      setViewingArchivedMatch(null);
+      scrollToTop();
+      return;
+    }
+    if (sectionHistory.length > 0) {
+      const target = sectionHistory[sectionHistory.length - 1];
+      setSectionHistory((prev) => prev.slice(0, -1));
+      navigateSection(target, { isBack: true });
+      return;
+    }
+    if (activeSection === 'rivalry_comparison') {
+      navigateSection('rivalries', { isBack: true });
+      return;
+    }
+    navigateSection('home', { isBack: true });
+  }, [
+    spectatorMatchId,
+    exitSpectatorView,
+    activeSection,
+    viewingArchivedMatch,
+    sectionHistory,
+    navigateSection,
+    scrollToTop,
+  ]);
 
   const [activeMatch, setActiveMatch] = useState<CricketMatch | null>(() => {
     try {
@@ -762,7 +841,7 @@ export default function App() {
     setActiveMatch(newMatch);
     setScoringTab('live');
     setTabDirection(-1);
-    navigateSection('scorer');
+    navigateSection('scorer', { resetHistoryToHome: true });
     if (user) {
       setMatchesHistory((prev) =>
         [newMatch, ...prev.filter((m) => m.id !== newMatch.id)].sort(
@@ -955,7 +1034,7 @@ export default function App() {
         };
         next.resultText = prev.innings2
           ? computeLiveResultText(next)
-          : `${prev.innings1.battingTeam} ${prev.innings1.runs}/${prev.innings1.wickets} · Match Concluded`;
+          : `${prev.innings1.battingTeam} ${prev.innings1.runs}/${prev.innings1.wickets} | Match Concluded`;
         return next;
       },
       true
@@ -1163,12 +1242,15 @@ export default function App() {
     teamB: string;
     description?: string;
   }) => {
+    const teamA = input.teamA.trim();
+    const teamB = input.teamB.trim();
+    const fallbackName = `${getShortTeamName(teamA, matchesHistory)} vs ${getShortTeamName(teamB, matchesHistory)}`;
     const newRivalry: Rivalry = {
       id: makeId('rivalry'),
       ownerId: user?.uid,
-      name: input.name.trim() || `${input.teamA.trim()} vs ${input.teamB.trim()}`,
-      teamA: input.teamA.trim(),
-      teamB: input.teamB.trim(),
+      name: input.name.trim() || fallbackName,
+      teamA,
+      teamB,
       description: input.description?.trim() || undefined,
       createdAtMs: Date.now(),
       updatedAtMs: Date.now(),
@@ -1207,22 +1289,17 @@ export default function App() {
   const shareableMatches = Array.from(shareableMap.values()).sort(
     (a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs)
   );
-  const defaultShareMatch =
-    viewingArchivedMatch ||
-    activeLiveMatch ||
-    liveMatches[0] ||
-    matchesHistory[0] ||
-    null;
   const activeShareMatch = isSpectatorMode
     ? spectatorMatch
-    : shareableMatches.find((m) => m.id === shareSelectedMatchId) || defaultShareMatch;
+    : shareableMatches.find((m) => m.id === shareSelectedMatchId) || null;
 
-  const handleOpenShareModal = () => {
+  const handleOpenMatchShare = (targetMatch: CricketMatch) => {
     setShareError(null);
-    if (!isSpectatorMode && defaultShareMatch) {
-      setShareSelectedMatchId(defaultShareMatch.id);
-    }
+    setShareSelectedMatchId(targetMatch.id);
     setShareModalOpen(true);
+    if (user && !targetMatch.isShared && !isSpectatorMode) {
+      void handleToggleMatchShare(targetMatch, true);
+    }
   };
 
   return (
@@ -1233,12 +1310,8 @@ export default function App() {
           user={user}
           authLoading={!authReady}
           theme={theme}
-          isShareActive={Boolean(
-            isSpectatorMode ? spectatorMatch?.isShared : defaultShareMatch?.isShared
-          )}
           isSpectatorMode={isSpectatorMode}
           onToggleTheme={toggleTheme}
-          onOpenShare={handleOpenShareModal}
           onExitSpectator={exitSpectatorView}
           onNavigate={(next) => navigateSection(next)}
           onOpenAuth={() => handleOpenAuth('login')}
@@ -1246,7 +1319,7 @@ export default function App() {
         />
 
         <main>
-          <AnimatePresence mode="wait" initial={false}>
+          <AnimatePresence mode="wait" initial={false} onExitComplete={scrollToTop}>
             {isSpectatorMode && (
               <motion.div
                 key="section-spectator"
@@ -1262,55 +1335,87 @@ export default function App() {
                     <div className="h-64 bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 animate-pulse" />
                   </div>
                 ) : spectatorError || !spectatorMatch ? (
-                  <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 sm:p-10 text-center max-w-xl mx-auto mt-6">
-                    <h1 className="font-display text-xl font-bold text-[#0A1D3D] dark:text-white">
-                      Live Share Unavailable
-                    </h1>
-                    <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-                      {spectatorError ||
-                        'This match is private or no longer shared live.'}
-                    </p>
+                  <div className="max-w-xl mx-auto mt-2 space-y-4">
                     <button
                       type="button"
-                      onClick={exitSpectatorView}
-                      className="mt-6 min-h-[44px] px-5 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors"
+                      onClick={handleGoBack}
+                      aria-label="Go back"
+                      title="Go back"
+                      className="p-1.5 -ml-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
                     >
-                      Open Pavilion Scorer
+                      <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
                     </button>
+                    <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 sm:p-10 text-center">
+                      <h1 className="font-display text-xl font-bold text-[#0A1D3D] dark:text-white">
+                        Live Share Unavailable
+                      </h1>
+                      <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                        {spectatorError ||
+                          'This match is private or no longer shared live.'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={exitSpectatorView}
+                        className="mt-6 min-h-[44px] px-5 py-2.5 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors"
+                      >
+                        Open Pavilion Scorer
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <>
-                    <div className="border rounded-2xl p-4 sm:p-6 space-y-4 sm:space-y-5 text-white bg-[#0A1D3D] border-[#163366] transition-colors duration-200">
-                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+                    <div className="border rounded-2xl overflow-hidden bg-white dark:bg-[#0A1D3D] border-slate-200 dark:border-[#163366] text-slate-900 dark:text-white shadow-sm transition-colors duration-200">
+                      <div className="px-4 pt-4 pb-3.5 sm:px-6 sm:pt-5 sm:pb-4 space-y-3 sm:space-y-3.5">
+                        <div className="flex items-center justify-between gap-2 -mt-1 -mx-1">
+                          <button
+                            type="button"
+                            onClick={handleGoBack}
+                            aria-label="Go back"
+                            title="Go back"
+                            className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
+                          >
+                            <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Share ${spectatorMatch.title}`}
+                            title="Share match"
+                            onClick={() => handleOpenMatchShare(spectatorMatch)}
+                            className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
+                          >
+                            <Share2 className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                          </button>
+                        </div>
+
                         <div className="min-w-0">
-                          <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-blue-100/80 whitespace-nowrap overflow-hidden">
-                            <span className="font-semibold text-white shrink-0">
+                          <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-slate-500 dark:text-blue-100/80 whitespace-nowrap overflow-hidden">
+                            <span className="font-semibold text-[#0A1D3D] dark:text-white shrink-0">
                               {spectatorMatch.format === 'CUSTOM'
                                 ? 'Custom'
                                 : spectatorMatch.format}
                             </span>
-                            <span aria-hidden="true" className="shrink-0">·</span>
+                            <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
                             <span className="shrink-0">{spectatorMatch.oversLimit} Ov</span>
                             {spectatorMatch.venue && (
                               <>
-                                <span aria-hidden="true" className="shrink-0">·</span>
+                                <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
                                 <span className="min-w-0 truncate">{spectatorMatch.venue}</span>
                               </>
                             )}
-                            <span aria-hidden="true" className="shrink-0">·</span>
+                            <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
                             <span className="shrink-0">
                               {spectatorMatch.status === 'completed'
                                 ? 'Final'
                                 : 'Live'}
                             </span>
-                            <span aria-hidden="true" className="shrink-0">·</span>
+                            <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
                             <span className="shrink-0">Read-Only</span>
                           </div>
-                          <h1 className="mt-1 font-display text-lg sm:text-2xl font-bold text-white truncate">
+                          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#0A1D3D] dark:text-white truncate">
                             {spectatorMatch.title}
                           </h1>
                           {spectatorMatch.resultText && (
-                            <p className="mt-1 text-xs sm:text-sm text-blue-100">
+                            <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-blue-100">
                               {spectatorMatch.resultText}
                             </p>
                           )}
@@ -1320,7 +1425,7 @@ export default function App() {
                       <div
                         role="tablist"
                         aria-label="Spectator Match Views"
-                        className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-black/30 rounded-xl w-full sm:w-fit"
+                        className="flex items-center border-t border-slate-200 dark:border-[#163366] w-full"
                       >
                         {(
                           [
@@ -1336,24 +1441,24 @@ export default function App() {
                               role="tab"
                               aria-selected={isActive}
                               onClick={() => switchSpectatorTab(tab.id)}
-                              className={`relative sm:flex-initial min-h-[40px] px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                              className={`relative flex-1 sm:flex-initial py-2.5 px-4 sm:px-6 text-xs font-semibold bg-transparent transition-colors whitespace-nowrap focus:outline-none ${
                                 isActive
-                                  ? 'text-[#0A1D3D]'
-                                  : 'text-white/75 hover:text-white'
+                                  ? 'text-blue-600 dark:text-blue-300'
+                                  : 'text-slate-500 hover:text-slate-800 dark:text-blue-100/70 dark:hover:text-white'
                               }`}
                             >
+                              <span>{tab.label}</span>
                               {isActive && (
                                 <motion.span
-                                  layoutId="spectator-tab-pill"
+                                  layoutId="spectator-tab-underline"
                                   transition={{
                                     type: 'spring',
                                     stiffness: 460,
                                     damping: 36,
                                   }}
-                                  className="absolute inset-0 bg-white rounded-lg shadow-sm"
+                                  className="absolute bottom-0 left-0 right-0 h-[2px] bg-blue-600 dark:bg-blue-400"
                                 />
                               )}
-                              <span className="relative z-10">{tab.label}</span>
                             </button>
                           );
                         })}
@@ -1415,6 +1520,7 @@ export default function App() {
                   onContinueMatch={handleOpenScorerMatch}
                   onViewScorecard={handleOpenHistoryMatch}
                   onDeleteMatch={handleDeleteHistoryMatch}
+                  onShareMatch={handleOpenMatchShare}
                   onViewAllHistory={() => navigateSection('history')}
                   onViewRivalries={() => navigateSection('rivalries')}
                   onOpenAuth={handleOpenAuth}
@@ -1435,6 +1541,7 @@ export default function App() {
                   initialTeams={initialNewMatchTeams}
                   onStartMatch={handleStartMatch}
                   onOpenAuth={handleOpenAuth}
+                  onBack={handleGoBack}
                 />
               </motion.div>
             )}
@@ -1458,6 +1565,7 @@ export default function App() {
                   onStartRivalryMatch={handleStartMatchWithTeams}
                   onOpenComparison={handleOpenRivalryComparison}
                   onOpenAuth={handleOpenAuth}
+                  onBack={handleGoBack}
                 />
               </motion.div>
             )}
@@ -1476,7 +1584,7 @@ export default function App() {
                   }
                   matches={matchesHistory}
                   loading={historyLoading || rivalriesLoading}
-                  onBack={() => navigateSection('rivalries')}
+                  onBack={handleGoBack}
                 />
               </motion.div>
             )}
@@ -1491,61 +1599,60 @@ export default function App() {
               >
                 {viewingArchivedMatch ? (
                   <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-10 space-y-4 sm:space-y-6">
-                    <div className="border rounded-2xl p-4 sm:p-6 space-y-4 sm:space-y-5 text-white bg-[#0A1D3D] border-[#163366]">
-                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+                    <div className="border rounded-2xl overflow-hidden bg-white dark:bg-[#0A1D3D] border-slate-200 dark:border-[#163366] text-slate-900 dark:text-white shadow-sm">
+                      <div className="px-4 pt-4 pb-3.5 sm:px-6 sm:pt-5 sm:pb-4 space-y-3 sm:space-y-3.5">
+                        <div className="flex items-center justify-between gap-2 -mt-1 -mx-1">
+                          <button
+                            type="button"
+                            aria-label="Back to Match History"
+                            title="Back to Match History"
+                            onClick={handleGoBack}
+                            className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
+                          >
+                            <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Share ${viewingArchivedMatch.title}`}
+                            title={viewingArchivedMatch.isShared ? 'Public link active — Share match' : 'Share match'}
+                            onClick={() => handleOpenMatchShare(viewingArchivedMatch)}
+                            className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
+                          >
+                            <Share2 className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                          </button>
+                        </div>
+
                         <div className="min-w-0">
-                          <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-blue-100/80 whitespace-nowrap overflow-hidden">
-                            <span className="font-semibold text-white shrink-0">
+                          <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-slate-500 dark:text-blue-100/80 whitespace-nowrap overflow-hidden">
+                            <span className="font-semibold text-[#0A1D3D] dark:text-white shrink-0">
                               {viewingArchivedMatch.format === 'CUSTOM'
                                 ? 'Custom'
                                 : viewingArchivedMatch.format}
                             </span>
-                            <span aria-hidden="true" className="shrink-0">·</span>
+                            <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
                             <span className="shrink-0">{viewingArchivedMatch.oversLimit} Ov</span>
                             {viewingArchivedMatch.venue && (
                               <>
-                                <span aria-hidden="true" className="shrink-0">·</span>
+                                <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
                                 <span className="min-w-0 truncate">{viewingArchivedMatch.venue}</span>
                               </>
                             )}
-                            <span aria-hidden="true" className="shrink-0">·</span>
-                            <span className="shrink-0">Final</span>
                           </div>
-                          <h1 className="mt-1 font-display text-lg sm:text-2xl font-bold text-white truncate">
+                          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#0A1D3D] dark:text-white truncate">
                             {viewingArchivedMatch.title}
                           </h1>
                           {viewingArchivedMatch.resultText && (
-                            <p className="mt-1 text-xs sm:text-sm text-blue-100">
+                            <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-blue-100">
                               {viewingArchivedMatch.resultText}
                             </p>
                           )}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => setViewingArchivedMatch(null)}
-                            className="min-h-[36px] sm:min-h-[40px] px-3 sm:px-3.5 py-1.5 sm:py-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-[11px] sm:text-xs font-medium rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
-                          >
-                            <ArrowLeft className="w-3.5 h-3.5" />
-                            <span>Back to Match History</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setInitialNewMatchTeams(null);
-                              navigateSection('start_match');
-                            }}
-                            className="min-h-[36px] sm:min-h-[40px] px-3 sm:px-3.5 py-1.5 sm:py-2 bg-white hover:bg-blue-100 text-[#0A1D3D] text-[11px] sm:text-xs font-semibold rounded-xl transition-colors whitespace-nowrap"
-                          >
-                            Start a new match
-                          </button>
                         </div>
                       </div>
 
                       <div
                         role="tablist"
                         aria-label="Completed Match Views"
-                        className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-black/30 rounded-xl w-full sm:w-fit"
+                        className="flex items-center border-t border-slate-200 dark:border-[#163366] w-full"
                       >
                         {(
                           [
@@ -1561,24 +1668,24 @@ export default function App() {
                               role="tab"
                               aria-selected={isActive}
                               onClick={() => switchArchivedTab(tab.id)}
-                              className={`relative sm:flex-initial min-h-[40px] px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                              className={`relative flex-1 sm:flex-initial py-2.5 px-4 sm:px-6 text-xs font-semibold bg-transparent transition-colors whitespace-nowrap focus:outline-none ${
                                 isActive
-                                  ? 'text-[#0A1D3D]'
-                                  : 'text-white/75 hover:text-white'
+                                  ? 'text-blue-600 dark:text-blue-300'
+                                  : 'text-slate-500 hover:text-slate-800 dark:text-blue-100/70 dark:hover:text-white'
                               }`}
                             >
+                              <span>{tab.label}</span>
                               {isActive && (
                                 <motion.span
-                                  layoutId="archived-tab-pill"
+                                  layoutId="archived-tab-underline"
                                   transition={{
                                     type: 'spring',
                                     stiffness: 460,
                                     damping: 36,
                                   }}
-                                  className="absolute inset-0 bg-white rounded-lg shadow-sm"
+                                  className="absolute bottom-0 left-0 right-0 h-[2px] bg-blue-600 dark:bg-blue-400"
                                 />
                               )}
-                              <span className="relative z-10">{tab.label}</span>
                             </button>
                           );
                         })}
@@ -1597,10 +1704,6 @@ export default function App() {
                           <MatchSummaryTab
                             match={viewingArchivedMatch}
                             onViewScorecard={() => switchArchivedTab('scorecard')}
-                            onNewMatch={() => {
-                              setInitialNewMatchTeams(null);
-                              navigateSection('start_match');
-                            }}
                           />
                         </motion.div>
                       )}
@@ -1626,11 +1729,13 @@ export default function App() {
                     error={historyError}
                     onOpenMatch={handleOpenHistoryMatch}
                     onDeleteMatch={handleDeleteHistoryMatch}
+                    onShareMatch={handleOpenMatchShare}
                     onNewMatch={() => {
                       setInitialNewMatchTeams(null);
                       navigateSection('start_match');
                     }}
                     onOpenAuth={handleOpenAuth}
+                    onBack={handleGoBack}
                   />
                 )}
               </motion.div>
@@ -1647,6 +1752,15 @@ export default function App() {
               >
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                   <div>
+                    <button
+                      type="button"
+                      onClick={handleGoBack}
+                      aria-label="Go back"
+                      title="Go back"
+                      className="mb-1.5 p-1.5 -ml-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
+                    >
+                      <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+                    </button>
                     <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0A1D3D] dark:text-white">
                       Live Matches
                     </h1>
@@ -1661,18 +1775,10 @@ export default function App() {
                         setInitialNewMatchTeams(null);
                         navigateSection('start_match');
                       }}
-                      className="min-h-[40px] px-4 py-2 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                      className="min-h-[40px] px-4 py-2 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
                     >
                       <PlusCircle className="w-4 h-4" />
                       <span>Start a new match</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => navigateSection('home')}
-                      className="min-h-[40px] px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-medium rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>Dashboard</span>
                     </button>
                   </div>
                 </div>
@@ -1697,6 +1803,7 @@ export default function App() {
                     matches={liveMatches}
                     onOpenMatch={handleOpenScorerMatch}
                     onDeleteMatch={handleDeleteHistoryMatch}
+                    onShareMatch={handleOpenMatchShare}
                   />
                 ) : (
                   <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 sm:p-10 text-center">
@@ -1713,14 +1820,14 @@ export default function App() {
                           setInitialNewMatchTeams(null);
                           navigateSection('start_match');
                         }}
-                        className="min-h-[44px] px-5 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors"
+                        className="min-h-[44px] px-5 py-2.5 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors"
                       >
                         Start a new match
                       </button>
                       <button
                         type="button"
                         onClick={() => navigateSection('home')}
-                        className="min-h-[44px] px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl transition-colors"
+                        className="min-h-[44px] px-5 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold rounded-xl transition-colors"
                       >
                         Return to Dashboard
                       </button>
@@ -1737,138 +1844,154 @@ export default function App() {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -sectionDirection * 28 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-6 pb-10 space-y-5 sm:space-y-6"
+                className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-10 space-y-4 sm:space-y-6"
               >
-                {/* Match Context Header — unified vibrant Navy theme across Live Score, Scorecard & Live Matches */}
-                <div className="border rounded-2xl p-4 sm:p-6 space-y-4 sm:space-y-5 text-white bg-[#0A1D3D] border-[#163366] transition-colors duration-200">
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
-                    <div className="min-w-0">
-                      <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-blue-100/80 whitespace-nowrap overflow-hidden">
-                        <span className="font-semibold text-white shrink-0">
-                          {activeLiveMatch.format === 'CUSTOM'
-                            ? 'Custom'
-                            : activeLiveMatch.format}
-                        </span>
-                        <span aria-hidden="true" className="shrink-0">·</span>
-                        <span className="shrink-0">{activeLiveMatch.oversLimit} Ov</span>
-                        {activeLiveMatch.venue && (
-                          <>
-                            <span aria-hidden="true" className="shrink-0">·</span>
-                            <span className="min-w-0 truncate">{activeLiveMatch.venue}</span>
-                          </>
-                        )}
-                        <span aria-hidden="true" className="shrink-0">·</span>
-                        <span className="shrink-0">
-                          {activeLiveMatch.status === 'completed'
-                            ? 'Final'
-                            : 'Scoring Live'}
-                        </span>
-                      </div>
-                      <h1 className="mt-1 font-display text-lg sm:text-2xl font-bold text-white truncate">
-                        {activeLiveMatch.title}
-                      </h1>
-                    </div>
-
-                    {/* Match Lifecycle Actions + Edit Match button */}
-                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                {/* Match Context Header — aligned with Completed Match header UI */}
+                <div className="border rounded-2xl overflow-hidden bg-white dark:bg-[#0A1D3D] border-slate-200 dark:border-[#163366] text-slate-900 dark:text-white shadow-sm transition-colors duration-200">
+                  <div className="px-4 pt-4 pb-3.5 sm:px-6 sm:pt-5 sm:pb-4 space-y-3 sm:space-y-3.5">
+                    <div className="flex items-center justify-between gap-2 -mt-1 -mx-1">
                       <button
                         type="button"
-                        onClick={() => navigateSection('home')}
-                        className="min-h-[40px] px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-medium rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
-                        title="Back to Dashboard"
+                        onClick={handleGoBack}
+                        aria-label="Go back"
+                        title="Go back"
+                        className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
                       >
-                        <ArrowLeft className="w-3.5 h-3.5" />
-                        <span>Dashboard</span>
+                        <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
                       </button>
-
-                      {!user && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenAuth('login')}
-                          className="min-h-[40px] px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-medium rounded-xl transition-colors whitespace-nowrap"
-                        >
-                          Sign in to Save History
-                        </button>
-                      )}
-
-                      {activeLiveMatch.status !== 'completed' &&
-                        activeLiveMatch.currentInnings === 1 &&
-                        !activeLiveMatch.innings1.isCompleted && (
-                          <button
-                            type="button"
-                            onClick={handleEndFirstInnings}
-                            className="min-h-[40px] px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-medium rounded-xl transition-colors whitespace-nowrap"
-                          >
-                            End 1st Innings
-                          </button>
-                        )}
-
-                      {activeLiveMatch.status !== 'completed' && (
-                        <>
+                      <div className="flex items-center gap-1.5 sm:gap-2">
+                        {activeLiveMatch.status !== 'completed' && (
                           <button
                             type="button"
                             onClick={() => setEditModalOpen(true)}
-                            className="min-h-[40px] px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-medium rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                            className="px-2.5 py-1 sm:px-3 sm:py-1.5 bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-[#0A1D3D] border border-slate-200 hover:border-blue-300 dark:bg-white/10 dark:hover:bg-blue-500/25 dark:text-white dark:hover:text-blue-100 dark:border-white/15 dark:hover:border-blue-400/40 text-[11px] sm:text-xs font-medium rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                             <span>Edit Match</span>
                           </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={`Share ${activeLiveMatch.title}`}
+                          title={activeLiveMatch.isShared ? 'Public link active — Share live match' : 'Share live match'}
+                          onClick={() => handleOpenMatchShare(activeLiveMatch)}
+                          className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
+                        >
+                          <Share2 className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                        </button>
+                      </div>
+                    </div>
 
+                    <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-4">
+                      <div className="min-w-0">
+                        <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-slate-500 dark:text-blue-100/80 whitespace-nowrap overflow-hidden">
+                          <span className="font-semibold text-[#0A1D3D] dark:text-white shrink-0">
+                            {activeLiveMatch.format === 'CUSTOM'
+                              ? 'Custom'
+                              : activeLiveMatch.format}
+                          </span>
+                          <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
+                          <span className="shrink-0">{activeLiveMatch.oversLimit} Ov</span>
+                          {activeLiveMatch.venue && (
+                            <>
+                              <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
+                              <span className="min-w-0 truncate">{activeLiveMatch.venue}</span>
+                            </>
+                          )}
+                          <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
+                          <span className="shrink-0">
+                            {activeLiveMatch.status === 'completed'
+                              ? 'Final'
+                              : 'Scoring Live'}
+                          </span>
+                        </div>
+                        <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#0A1D3D] dark:text-white truncate">
+                          {activeLiveMatch.title}
+                        </h1>
+                      </div>
+
+                      {/* Match Lifecycle Actions */}
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0 md:pb-0.5">
+                        {!user && (
                           <button
                             type="button"
-                            onClick={handleCompleteMatchEarly}
-                            className="min-h-[40px] px-3.5 py-2 bg-white hover:bg-blue-100 text-[#0A1D3D] text-xs font-semibold rounded-xl transition-colors whitespace-nowrap"
+                            onClick={() => handleOpenAuth('login')}
+                            className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-[#0A1D3D] border border-slate-200 hover:border-blue-300 dark:bg-white/10 dark:hover:bg-blue-500/25 dark:text-white dark:hover:text-blue-100 dark:border-white/15 dark:hover:border-blue-400/40 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors whitespace-nowrap"
                           >
-                            Finish Match
+                            Sign in to Save History
                           </button>
+                        )}
 
-                          {confirmDeleteActive ? (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={isDeletingActive}
-                                onClick={async () => {
-                                  setIsDeletingActive(true);
-                                  await handleDeleteHistoryMatch(activeLiveMatch.id);
-                                  setIsDeletingActive(false);
-                                }}
-                                className="min-h-[40px] px-3.5 py-2 bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white text-xs font-semibold rounded-xl transition-colors whitespace-nowrap"
-                              >
-                                {isDeletingActive ? 'Deleting...' : 'Confirm Delete'}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isDeletingActive}
-                                onClick={() => setConfirmDeleteActive(false)}
-                                className="min-h-[40px] px-3 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-medium rounded-xl transition-colors whitespace-nowrap"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
+                        {activeLiveMatch.status !== 'completed' &&
+                          activeLiveMatch.currentInnings === 1 &&
+                          !activeLiveMatch.innings1.isCompleted && (
                             <button
                               type="button"
-                              onClick={() => setConfirmDeleteActive(true)}
-                              className="min-h-[40px] px-3.5 py-2 bg-red-500/15 hover:bg-red-500/25 text-red-200 hover:text-white border border-red-400/30 text-xs font-medium rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                              onClick={handleEndFirstInnings}
+                              className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-[#0A1D3D] border border-slate-200 hover:border-blue-300 dark:bg-white/10 dark:hover:bg-blue-500/25 dark:text-white dark:hover:text-blue-100 dark:border-white/15 dark:hover:border-blue-400/40 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors whitespace-nowrap"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Delete Match</span>
+                              End 1st Innings
                             </button>
                           )}
-                        </>
-                      )}
+
+                        {activeLiveMatch.status !== 'completed' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={handleCompleteMatchEarly}
+                              className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-blue-600 hover:bg-blue-700 text-white dark:bg-white dark:hover:bg-blue-100 dark:text-[#0A1D3D] text-[10px] sm:text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
+                            >
+                              Finish Match
+                            </button>
+
+                            {confirmDeleteActive ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={isDeletingActive}
+                                  onClick={async () => {
+                                    setIsDeletingActive(true);
+                                    await handleDeleteHistoryMatch(activeLiveMatch.id);
+                                    setIsDeletingActive(false);
+                                  }}
+                                  className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white text-[10px] sm:text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
+                                >
+                                  {isDeletingActive ? 'Deleting...' : 'Confirm Delete'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isDeletingActive}
+                                  onClick={() => setConfirmDeleteActive(false)}
+                                  className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-white/10 dark:hover:bg-white/20 dark:text-white dark:border-white/15 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors whitespace-nowrap"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteActive(true)}
+                                className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 dark:bg-red-500/15 dark:hover:bg-red-500/25 dark:text-red-200 dark:hover:text-white dark:border-red-400/30 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Delete Match</span>
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
                     </div>
+
+                    {syncNotice && (
+                      <p className="text-xs text-amber-700 dark:text-amber-300">{syncNotice}</p>
+                    )}
                   </div>
 
-                  {syncNotice && (
-                    <p className="text-xs text-amber-300">{syncNotice}</p>
-                  )}
-
-                  {/* Two-Tab Bar with Sliding Active Pill: Live Score & Scorecard */}
+                  {/* Flush 0-margin Navigation Bar: Live Score & Scorecard */}
                   <div
                     role="tablist"
                     aria-label="Match Scoring Views"
-                    className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-black/30 rounded-xl w-full sm:w-fit"
+                    className="flex items-center border-t border-slate-200 dark:border-[#163366] w-full"
                   >
                     {(
                       [
@@ -1884,20 +2007,20 @@ export default function App() {
                           role="tab"
                           aria-selected={isActive}
                           onClick={() => switchScoringTab(tab.id)}
-                          className={`relative sm:flex-initial min-h-[40px] px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                          className={`relative flex-1 sm:flex-initial py-2.5 px-4 sm:px-6 text-xs font-semibold bg-transparent transition-colors whitespace-nowrap focus:outline-none ${
                             isActive
-                              ? 'text-[#0A1D3D]'
-                              : 'text-white/75 hover:text-white'
+                              ? 'text-blue-600 dark:text-blue-300'
+                              : 'text-slate-500 hover:text-slate-800 dark:text-blue-100/70 dark:hover:text-white'
                           }`}
                         >
+                          <span>{tab.label}</span>
                           {isActive && (
                             <motion.span
-                              layoutId="scoring-tab-pill"
+                              layoutId="scoring-tab-underline"
                               transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                              className="absolute inset-0 bg-white rounded-lg shadow-sm"
+                              className="absolute bottom-0 left-0 right-0 h-[2px] bg-blue-600 dark:bg-blue-400"
                             />
                           )}
-                          <span className="relative z-10">{tab.label}</span>
                         </button>
                       );
                     })}
@@ -1985,21 +2108,11 @@ export default function App() {
           user={user}
           isSpectatorMode={isSpectatorMode}
           match={activeShareMatch}
-          availableMatches={shareableMatches}
           isUpdating={shareUpdating}
           errorMessage={shareError}
-          onSelectMatch={(matchId) => {
-            setShareError(null);
-            setShareSelectedMatchId(matchId);
-          }}
           onToggleShare={handleToggleMatchShare}
           onPreviewSpectator={enterSpectatorView}
           onOpenAuth={() => handleOpenAuth('login')}
-          onNewMatch={() => {
-            setShareModalOpen(false);
-            setInitialNewMatchTeams(null);
-            navigateSection('start_match');
-          }}
           onClose={() => setShareModalOpen(false)}
         />
       </div>

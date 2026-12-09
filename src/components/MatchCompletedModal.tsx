@@ -41,13 +41,13 @@ export function MatchCompletedModal({
         transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
         className="w-full max-w-md bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden"
       >
-        <div className="px-6 py-5 bg-[#0A1D3D] text-white flex items-start gap-3">
-          <CheckCircle2 className="w-6 h-6 text-emerald-300 shrink-0 mt-0.5" />
+        <div className="px-6 py-5 bg-emerald-50/80 dark:bg-[#0D2144] border-b border-emerald-200 dark:border-slate-800 text-slate-900 dark:text-white flex items-start gap-3">
+          <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-300 shrink-0 mt-0.5" />
           <div>
-            <p className="text-xs font-medium text-blue-200">
-              {match.format} · {match.oversLimit} Overs
+            <p className="text-xs font-medium text-emerald-700 dark:text-blue-200">
+              {match.format} | {match.oversLimit} Overs
             </p>
-            <h2 id="match-completed-title" className="font-display text-xl font-bold">
+            <h2 id="match-completed-title" className="font-display text-xl font-bold text-slate-900 dark:text-white">
               Match Completed
             </h2>
           </div>
@@ -127,7 +127,7 @@ export function MatchCompletedModal({
             <button
               type="button"
               onClick={onViewScorecard}
-              className="min-h-[44px] px-4 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+              className="min-h-[44px] px-4 py-2.5 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
             >
               <ClipboardList className="w-4 h-4 shrink-0" />
               <span>View Scorecard</span>

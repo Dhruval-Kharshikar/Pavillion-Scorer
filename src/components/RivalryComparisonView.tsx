@@ -8,7 +8,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { CricketMatch, Rivalry } from '../types/cricket';
-import { calcEconomy, calcStrikeRate } from '../utils/scoringEngine';
+import { calcEconomy, calcStrikeRate, getRivalryDisplayHeading } from '../utils/scoringEngine';
 
 const INITIAL_VISIBLE_PLAYERS = 4;
 const PLAYERS_PAGE_STEP = 20;
@@ -123,7 +123,16 @@ export function RivalryComparisonView({
 
   if (!rivalry || !comparisonData) {
     return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 sm:py-12 pb-24">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-12 pb-24 space-y-4">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Go back"
+          title="Go back"
+          className="p-1.5 -ml-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
+        >
+          <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+        </button>
         <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-10 text-center space-y-4 shadow-sm">
           <Swords className="w-9 h-9 text-slate-400 dark:text-slate-500 mx-auto" />
           <h1 className="font-display text-lg sm:text-2xl font-bold text-[#0A1D3D] dark:text-white">
@@ -135,7 +144,7 @@ export function RivalryComparisonView({
           <button
             type="button"
             onClick={onBack}
-            className="min-h-[40px] px-4 py-2 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5"
+            className="min-h-[40px] px-4 py-2 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Rivalries</span>
@@ -152,27 +161,28 @@ export function RivalryComparisonView({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1 px-2 py-1 -ml-2 rounded-lg text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#0A1D3D] dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800/80 transition-colors whitespace-nowrap"
+          aria-label="Go back"
+          title="Go back"
+          className="p-1.5 -ml-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
         >
-          <ArrowLeft className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-          <span>Back to Rivalries</span>
+          <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
         </button>
 
         <h1 className="font-display text-xl sm:text-3xl font-bold tracking-tight text-[#0A1D3D] dark:text-white">
-          {rivalry.name} Top Performers
+          {getRivalryDisplayHeading(rivalry, matches)} Top Performers
         </h1>
       </div>
 
       {/* Leading Run Scorers Table */}
       <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-        <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-[#122B56] dark:bg-[#0D2144] text-white flex items-center justify-between gap-2">
+        <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Trophy className="w-4 h-4 text-amber-300 shrink-0" />
-            <h2 className="font-display text-xs sm:text-base font-bold text-white truncate">
+            <Trophy className="w-4 h-4 text-amber-500 dark:text-amber-300 shrink-0" />
+            <h2 className="font-display text-xs sm:text-base font-bold text-slate-900 dark:text-white truncate">
               Leading Run Scorers
             </h2>
           </div>
-          <span className="text-[10px] sm:text-xs font-mono text-blue-100 tabular-nums shrink-0">
+          <span className="text-[10px] sm:text-xs font-mono text-slate-500 dark:text-blue-100 tabular-nums shrink-0">
             {comparisonData.topBatters.length}{' '}
             {comparisonData.topBatters.length === 1 ? 'Batter' : 'Batters'}
           </span>
@@ -280,14 +290,14 @@ export function RivalryComparisonView({
 
       {/* Leading Wicket Takers Table */}
       <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-        <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-[#122B56] dark:bg-[#0D2144] text-white flex items-center justify-between gap-2">
+        <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <BarChart3 className="w-4 h-4 text-sky-300 shrink-0" />
-            <h2 className="font-display text-xs sm:text-base font-bold text-white truncate">
+            <BarChart3 className="w-4 h-4 text-blue-600 dark:text-sky-300 shrink-0" />
+            <h2 className="font-display text-xs sm:text-base font-bold text-slate-900 dark:text-white truncate">
               Leading Wicket Takers
             </h2>
           </div>
-          <span className="text-[10px] sm:text-xs font-mono text-blue-100 tabular-nums shrink-0">
+          <span className="text-[10px] sm:text-xs font-mono text-slate-500 dark:text-blue-100 tabular-nums shrink-0">
             {comparisonData.topBowlers.length}{' '}
             {comparisonData.topBowlers.length === 1 ? 'Bowler' : 'Bowlers'}
           </span>

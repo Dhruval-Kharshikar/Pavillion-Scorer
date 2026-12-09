@@ -8,6 +8,7 @@ import {
   FallOfWicket,
   InningsData,
   NewMatchConfig,
+  Rivalry,
 } from '../types/cricket';
 
 export function makeId(prefix: string): string {
@@ -513,7 +514,7 @@ export function computeLiveResultText(match: CricketMatch): string {
   if (match.currentInnings === 1) {
     const inn1 = match.innings1;
     if (inn1.isCompleted) {
-      return `${inn1.battingTeam} ${inn1.runs}/${inn1.wickets} (${formatOvers(inn1.legalBalls)} ov) · Target ${inn1.runs + 1}`;
+      return `${inn1.battingTeam} ${inn1.runs}/${inn1.wickets} (${formatOvers(inn1.legalBalls)} ov) | Target ${inn1.runs + 1}`;
     }
     return `${inn1.battingTeam} ${inn1.runs}/${inn1.wickets} (${formatOvers(inn1.legalBalls)}/${match.oversLimit} ov)`;
   }
@@ -769,3 +770,42 @@ export function updateMatchDetails(
   updatedMatch.resultText = computeLiveResultText(updatedMatch);
   return updatedMatch;
 }
+
+export function getShortTeamName(teamName: string, matches: CricketMatch[] = []): string {
+  const trimmed = teamName.trim();
+  if (!trimmed) return '';
+  const target = trimmed.toLowerCase();
+
+  for (const m of matches) {
+    if (m.teamAName?.trim().toLowerCase() === target && m.teamAShort?.trim()) {
+      return m.teamAShort.trim().toUpperCase();
+    }
+    if (m.teamBName?.trim().toLowerCase() === target && m.teamBShort?.trim()) {
+      return m.teamBShort.trim().toUpperCase();
+    }
+  }
+
+  return deriveShortCode(trimmed) || trimmed.slice(0, 3).toUpperCase();
+}
+
+export function getRivalryDisplayHeading(
+  rivalry: Pick<Rivalry, 'name' | 'teamA' | 'teamB'>,
+  matches: CricketMatch[] = []
+): string {
+  const trimmedName = (rivalry.name || '').trim();
+  const teamA = rivalry.teamA.trim();
+  const teamB = rivalry.teamB.trim();
+  const defaultFull = `${teamA} vs ${teamB}`.toLowerCase();
+  const reverseFull = `${teamB} vs ${teamA}`.toLowerCase();
+
+  if (
+    !trimmedName ||
+    trimmedName.toLowerCase() === defaultFull ||
+    trimmedName.toLowerCase() === reverseFull
+  ) {
+    return `${getShortTeamName(teamA, matches)} vs ${getShortTeamName(teamB, matches)}`;
+  }
+
+  return trimmedName;
+}
+

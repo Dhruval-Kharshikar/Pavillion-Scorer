@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Share2, Trash2 } from 'lucide-react';
 import { CricketMatch } from '../types/cricket';
 import { deriveShortCode, formatOvers } from '../utils/scoringEngine';
 
@@ -36,6 +36,7 @@ interface MatchCardListProps {
   clickableCards?: boolean;
   onOpenMatch: (match: CricketMatch, initialTab: 'live' | 'scorecard') => void;
   onDeleteMatch?: (matchId: string) => void;
+  onShareMatch?: (match: CricketMatch) => void;
 }
 
 export function MatchCardList({
@@ -45,6 +46,7 @@ export function MatchCardList({
   clickableCards = false,
   onOpenMatch,
   onDeleteMatch,
+  onShareMatch,
 }: MatchCardListProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -68,7 +70,7 @@ export function MatchCardList({
           <div
             key={m.id}
             onClick={clickableCards ? () => onOpenMatch(m, defaultTab) : undefined}
-            className={`p-3.5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-5 transition-colors ${
+            className={`p-3.5 sm:p-6 flex flex-col gap-2.5 sm:gap-3 transition-colors ${
               isCurrentActive
                 ? 'bg-blue-50/50 dark:bg-blue-950/25'
                 : ''
@@ -78,31 +80,27 @@ export function MatchCardList({
                 : ''
             }`}
           >
-            <div className="space-y-2 sm:space-y-2.5 min-w-0">
-              {/* Line 1: Single-line Eyebrow (Date · Venue or Mode · Overs · State) */}
-              <div className="flex items-center flex-nowrap gap-1 sm:gap-2 text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap overflow-hidden">
+            {/* Top Row: Eyebrow + Top-Right Share Button */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap overflow-hidden min-w-0">
                 <span className="shrink-0">{dateStr}</span>
-                <span aria-hidden="true" className="shrink-0">·</span>
+                <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
                 <span className="font-medium text-slate-700 dark:text-slate-300 min-w-0 truncate">
                   {m.venue?.trim() ? m.venue.trim() : m.format === 'CUSTOM' ? 'Custom' : m.format}
                 </span>
-                <span aria-hidden="true" className="shrink-0">·</span>
+                <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
                 <span className="shrink-0">{m.oversLimit} Ov</span>
-                <span aria-hidden="true" className="shrink-0">·</span>
-                <span
-                  className={`inline-flex items-center px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-semibold rounded-md border shrink-0 whitespace-nowrap ${
-                    m.status === 'completed'
-                      ? 'bg-orange-50 text-orange-700 border-orange-300 dark:bg-orange-950/50 dark:text-orange-300 dark:border-orange-700/70'
-                      : 'bg-lime-50 text-lime-800 border-lime-300 dark:bg-lime-950/50 dark:text-lime-300 dark:border-lime-700/70'
-                  }`}
-                >
-                  {m.status === 'completed'
-                    ? 'Completed'
-                    : `Ongoing · ${m.currentInnings === 1 ? '1st Inn' : '2nd Inn'}`}
-                </span>
+                {m.status === 'in_progress' && (
+                  <>
+                    <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
+                    <span className="inline-flex items-center px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-semibold rounded-md border shrink-0 whitespace-nowrap bg-lime-50 text-lime-800 border-lime-300 dark:bg-lime-950/50 dark:text-lime-300 dark:border-lime-700/70">
+                      Live
+                    </span>
+                  </>
+                )}
                 {isCurrentActive && (
                   <>
-                    <span aria-hidden="true" className="shrink-0">·</span>
+                    <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
                     <span className="font-semibold text-blue-700 dark:text-blue-300 shrink-0">
                       Active
                     </span>
@@ -110,150 +108,170 @@ export function MatchCardList({
                 )}
               </div>
 
-              {/* Lines 2 & 3: Cricbuzz-style Stacked Team Scores */}
-              <div className="space-y-0.5 sm:space-y-1 max-w-sm">
-                {/* Team 1 */}
-                <div
-                  className={`flex items-baseline justify-between gap-4 sm:gap-6 ${
-                    inn1Faded
-                      ? 'text-slate-400 dark:text-slate-500 font-medium'
-                      : 'text-[#0A1D3D] dark:text-white font-bold'
-                  }`}
+              {onShareMatch && (
+                <button
+                  type="button"
+                  aria-label={`Share ${m.title}`}
+                  title={m.isShared ? 'Public link active — Share match' : 'Share match'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onShareMatch(m);
+                  }}
+                  className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors shrink-0 focus:outline-none"
                 >
-                  <span
-                    className="font-display text-xs sm:text-base tracking-tight truncate"
-                    title={m.innings1.battingTeam}
-                  >
-                    {inn1Short}
-                  </span>
-                  <div className="flex items-baseline gap-2 sm:gap-2.5 font-mono tabular-nums shrink-0">
-                    <span className="text-xs sm:text-base">
-                      {m.innings1.runs}/{m.innings1.wickets}
-                    </span>
-                    <span
-                      className={`text-[10px] sm:text-sm ${
-                        inn1Faded
-                          ? 'text-slate-400 dark:text-slate-500'
-                          : 'text-slate-500 dark:text-slate-400 font-normal'
-                      }`}
-                    >
-                      {formatOvers(m.innings1.legalBalls)} overs
-                    </span>
-                  </div>
-                </div>
+                  <Share2 className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
+                </button>
+              )}
+            </div>
 
-                {/* Team 2 */}
-                <div
-                  className={`flex items-baseline justify-between gap-4 sm:gap-6 ${
-                    !m.innings2
-                      ? 'text-slate-400 dark:text-slate-500 font-medium'
-                      : inn2Faded
+            {/* Bottom Content + Action Buttons */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-4">
+              <div className="space-y-1.5 sm:space-y-2 min-w-0 flex-1">
+                {/* Lines 2 & 3: Cricbuzz-style Stacked Team Scores */}
+                <div className="space-y-1 sm:space-y-1.5 w-full lg:max-w-lg">
+                  {/* Team 1 */}
+                  <div
+                    className={`flex items-baseline justify-between gap-3 sm:gap-5 ${
+                      inn1Faded
                         ? 'text-slate-400 dark:text-slate-500 font-medium'
                         : 'text-[#0A1D3D] dark:text-white font-bold'
-                  }`}
-                >
-                  <span
-                    className="font-display text-xs sm:text-base tracking-tight truncate"
-                    title={inn2TeamName}
+                    }`}
                   >
-                    {inn2Short}
-                  </span>
-                  {m.innings2 ? (
-                    <div className="flex items-baseline gap-2 sm:gap-2.5 font-mono tabular-nums shrink-0">
-                      <span className="text-xs sm:text-base">
-                        {m.innings2.runs}/{m.innings2.wickets}
+                    <span
+                      className="font-display text-[15px] sm:text-lg tracking-tight truncate"
+                      title={m.innings1.battingTeam}
+                    >
+                      {inn1Short}
+                    </span>
+                    <div className="flex items-baseline gap-1.5 sm:gap-2 font-mono tabular-nums shrink-0">
+                      <span className="text-[15px] sm:text-lg">
+                        {m.innings1.runs}/{m.innings1.wickets}
                       </span>
                       <span
-                        className={`text-[10px] sm:text-sm ${
-                          inn2Faded
+                        className={`text-[11px] sm:text-xs ${
+                          inn1Faded
                             ? 'text-slate-400 dark:text-slate-500'
                             : 'text-slate-500 dark:text-slate-400 font-normal'
                         }`}
                       >
-                        {formatOvers(m.innings2.legalBalls)} overs
+                        {formatOvers(m.innings1.legalBalls)} overs
                       </span>
                     </div>
-                  ) : (
-                    <span className="text-[10px] sm:text-sm font-normal text-slate-400 dark:text-slate-500">
-                      {m.status === 'completed' ? 'Did not bat' : 'Yet to bat'}
+                  </div>
+
+                  {/* Team 2 */}
+                  <div
+                    className={`flex items-baseline justify-between gap-3 sm:gap-5 ${
+                      !m.innings2
+                        ? 'text-slate-400 dark:text-slate-500 font-medium'
+                        : inn2Faded
+                          ? 'text-slate-400 dark:text-slate-500 font-medium'
+                          : 'text-[#0A1D3D] dark:text-white font-bold'
+                    }`}
+                  >
+                    <span
+                      className="font-display text-[15px] sm:text-lg tracking-tight truncate"
+                      title={inn2TeamName}
+                    >
+                      {inn2Short}
                     </span>
-                  )}
+                    {m.innings2 ? (
+                      <div className="flex items-baseline gap-1.5 sm:gap-2 font-mono tabular-nums shrink-0">
+                        <span className="text-[15px] sm:text-lg">
+                          {m.innings2.runs}/{m.innings2.wickets}
+                        </span>
+                        <span
+                          className={`text-[11px] sm:text-xs ${
+                            inn2Faded
+                              ? 'text-slate-400 dark:text-slate-500'
+                              : 'text-slate-500 dark:text-slate-400 font-normal'
+                          }`}
+                        >
+                          {formatOvers(m.innings2.legalBalls)} overs
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] sm:text-xs font-normal text-slate-400 dark:text-slate-500">
+                        {m.status === 'completed' ? 'Did not bat' : 'Yet to bat'}
+                      </span>
+                    )}
+                  </div>
                 </div>
+
+                {/* Result / Live Status */}
+                {m.resultText && (
+                  <p
+                    className={`text-[11px] sm:text-xs leading-snug ${
+                      m.status === 'completed'
+                        ? 'font-medium text-slate-600 dark:text-slate-300'
+                        : 'font-medium text-blue-800 dark:text-blue-300'
+                    }`}
+                  >
+                    {m.resultText}
+                  </p>
+                )}
               </div>
 
-              {/* Result / Live Status */}
-              {m.resultText && (
-                <p
-                  className={`text-[11px] sm:text-sm leading-snug ${
-                    m.status === 'completed'
-                      ? 'font-medium text-slate-700 dark:text-slate-200'
-                      : 'font-medium text-blue-800 dark:text-blue-300'
-                  }`}
-                >
-                  {m.resultText}
-                </p>
-              )}
-            </div>
-
-            {/* Actions — Single-line row on mobile and desktop */}
-            <div
-              className="flex flex-nowrap items-center gap-1.5 sm:gap-2.5 w-full lg:w-auto shrink-0"
-              onClick={clickableCards ? (e) => e.stopPropagation() : undefined}
-            >
-              {m.status === 'in_progress' && (
-                <button
-                  type="button"
-                  onClick={() => onOpenMatch(m, 'live')}
-                  className={`${
-                    confirmDeleteId === m.id ? 'hidden sm:inline-flex' : 'inline-flex'
-                  } items-center justify-center flex-1 lg:flex-initial min-w-0 min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-4 py-1.5 sm:py-2 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-[11px] sm:text-sm font-medium rounded-xl transition-colors whitespace-nowrap truncate`}
-                >
-                  <span className="truncate">
-                    {isCurrentActive ? 'Return to Live Score' : resumeLabel}
-                  </span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => onOpenMatch(m, 'scorecard')}
-                className={`${
-                  confirmDeleteId === m.id ? 'hidden sm:inline-flex' : 'inline-flex'
-                } items-center justify-center flex-1 lg:flex-initial min-w-0 min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-4 py-1.5 sm:py-2 bg-slate-100 dark:bg-slate-800 hover:bg-blue-200 hover:text-[#0A1D3D] dark:hover:bg-blue-900/50 dark:hover:text-white text-slate-800 dark:text-slate-100 text-[11px] sm:text-sm font-medium rounded-xl transition-colors whitespace-nowrap truncate`}
+              {/* Actions — Compact single-line row */}
+              <div
+                className="flex flex-nowrap items-center justify-end lg:justify-start gap-1.5 w-full lg:w-auto shrink-0"
+                onClick={clickableCards ? (e) => e.stopPropagation() : undefined}
               >
-                <span className="truncate">View Scorecard</span>
-              </button>
-
-              {onDeleteMatch &&
-                (confirmDeleteId === m.id ? (
-                  <div className="flex items-center flex-nowrap gap-1.5 ml-auto sm:ml-0 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onDeleteMatch(m.id);
-                        setConfirmDeleteId(null);
-                      }}
-                      className="min-h-[36px] sm:min-h-[40px] px-3 py-1.5 sm:py-2 bg-red-700 hover:bg-red-600 text-white text-[11px] sm:text-xs font-medium rounded-xl transition-colors whitespace-nowrap"
-                    >
-                      Confirm Delete
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(null)}
-                      className="min-h-[36px] sm:min-h-[40px] px-3 py-1.5 sm:py-2 bg-white dark:bg-[#070E20] border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[11px] sm:text-xs font-medium rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
+                {m.status === 'in_progress' && (
                   <button
                     type="button"
-                    aria-label={`Delete ${m.title}`}
-                    onClick={() => setConfirmDeleteId(m.id)}
-                    className="min-h-[36px] sm:min-h-[40px] min-w-[36px] sm:min-w-[40px] shrink-0 flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/60 rounded-xl transition-colors"
+                    onClick={() => onOpenMatch(m, 'live')}
+                    className={`${
+                      confirmDeleteId === m.id ? 'hidden sm:inline-flex' : 'inline-flex'
+                    } items-center justify-center min-w-0 min-h-[28px] sm:min-h-[30px] px-2.5 py-1 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-[11px] font-medium rounded-lg transition-colors whitespace-nowrap truncate`}
                   >
-                    <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    <span className="truncate">
+                      {isCurrentActive ? 'Return to Live Score' : resumeLabel}
+                    </span>
                   </button>
-                ))}
+                )}
+                <button
+                  type="button"
+                  onClick={() => onOpenMatch(m, 'scorecard')}
+                  className={`${
+                    confirmDeleteId === m.id ? 'hidden sm:inline-flex' : 'inline-flex'
+                  } items-center justify-center min-w-0 min-h-[28px] sm:min-h-[30px] px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-blue-200 hover:text-[#0A1D3D] dark:hover:bg-blue-900/50 dark:hover:text-white text-slate-800 dark:text-slate-100 text-[11px] font-medium rounded-lg transition-colors whitespace-nowrap truncate`}
+                >
+                  <span className="truncate">View Scorecard</span>
+                </button>
+
+                {onDeleteMatch &&
+                  (confirmDeleteId === m.id ? (
+                    <div className="flex items-center flex-nowrap gap-1.5 ml-auto sm:ml-0 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onDeleteMatch(m.id);
+                          setConfirmDeleteId(null);
+                        }}
+                        className="min-h-[28px] sm:min-h-[30px] px-2.5 py-1 bg-red-700 hover:bg-red-600 text-white text-[11px] font-medium rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        Confirm Delete
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="min-h-[28px] sm:min-h-[30px] px-2.5 py-1 bg-white dark:bg-[#070E20] border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={`Delete ${m.title}`}
+                      onClick={() => setConfirmDeleteId(m.id)}
+                      className="min-h-[28px] sm:min-h-[30px] min-w-[28px] sm:min-w-[30px] shrink-0 flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/60 rounded-lg transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  ))}
+              </div>
             </div>
           </div>
         );

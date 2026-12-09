@@ -9,7 +9,6 @@ import {
   Menu,
   Moon,
   PlusCircle,
-  Share2,
   Sun,
   Swords,
   User as UserIcon,
@@ -30,10 +29,8 @@ interface TopNavProps {
   user: User | null;
   authLoading: boolean;
   theme: 'light' | 'dark';
-  isShareActive?: boolean;
   isSpectatorMode?: boolean;
   onToggleTheme: () => void;
-  onOpenShare: () => void;
   onExitSpectator?: () => void;
   onNavigate: (section: AppSection) => void;
   onOpenAuth: () => void;
@@ -52,10 +49,8 @@ export function TopNav({
   user,
   authLoading,
   theme,
-  isShareActive = false,
   isSpectatorMode = false,
   onToggleTheme,
-  onOpenShare,
   onExitSpectator,
   onNavigate,
   onOpenAuth,
@@ -184,7 +179,7 @@ export function TopNav({
                       <motion.span
                         layoutId="desktop-nav-pill"
                         transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                        className="absolute inset-0 bg-blue-50 dark:bg-blue-950/80 border-b-2 border-[#0A1D3D] dark:border-blue-400 rounded-lg"
+                        className="absolute inset-0 bg-blue-50 dark:bg-blue-950/80 border-b-2 border-blue-600 dark:border-blue-400 rounded-lg"
                       />
                     )}
                     <Icon className="relative z-10 w-4 h-4 shrink-0" />
@@ -195,23 +190,8 @@ export function TopNav({
             </nav>
           )}
 
-          {/* Right (Desktop > 768px): Share, Theme Toggle, and Account Controls */}
+          {/* Right (Desktop > 768px): Theme Toggle and Account Controls */}
           <div className="hidden min-[769px]:flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenShare}
-              aria-label="Live Share"
-              title={isShareActive ? 'Live Sharing On — View Share Link' : 'Share Live Match'}
-              className={`inline-flex items-center justify-center gap-1.5 h-10 px-3.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
-                isShareActive
-                  ? 'bg-lime-50 text-lime-800 border border-lime-300 hover:bg-lime-100 dark:bg-lime-950/60 dark:text-lime-300 dark:border-lime-700/70 dark:hover:bg-lime-900/60'
-                  : 'bg-slate-100 dark:bg-slate-800 text-[#0A1D3D] dark:text-slate-100 hover:bg-blue-100 hover:text-[#0A1D3D] dark:hover:bg-blue-900/70 dark:hover:text-blue-100'
-              }`}
-            >
-              <Share2 className="w-4 h-4 shrink-0" />
-              <span>Live Share</span>
-            </button>
-
             <button
               type="button"
               onClick={onToggleTheme}
@@ -234,7 +214,7 @@ export function TopNav({
               <button
                 type="button"
                 onClick={onExitSpectator}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 rounded-xl transition-colors whitespace-nowrap shrink-0 min-h-[40px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 rounded-xl transition-colors whitespace-nowrap shrink-0 min-h-[40px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
               >
                 <ArrowLeft className="w-4 h-4 shrink-0" />
                 <span>Open Scorer</span>
@@ -259,7 +239,7 @@ export function TopNav({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 rounded-xl transition-colors whitespace-nowrap shrink-0 min-h-[40px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 rounded-xl transition-colors whitespace-nowrap shrink-0 min-h-[40px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
               >
                 <LogIn className="w-4 h-4 shrink-0" />
                 <span>Sign in</span>
@@ -291,7 +271,7 @@ export function TopNav({
               <button
                 type="button"
                 onClick={onExitSpectator}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 rounded-xl transition-colors whitespace-nowrap shrink-0 min-h-[36px]"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 rounded-xl transition-colors whitespace-nowrap shrink-0 min-h-[36px]"
               >
                 <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
                 <span>Open Scorer</span>
@@ -360,7 +340,7 @@ export function TopNav({
                       onClick={() => handleMobileNavigate(item.id)}
                       className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold transition-colors text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
                         isActive
-                          ? 'bg-blue-50 dark:bg-blue-950/80 text-[#0A1D3D] dark:text-white border-l-4 border-[#0A1D3D] dark:border-blue-400'
+                          ? 'bg-blue-50 dark:bg-blue-950/80 text-blue-700 dark:text-white border-l-4 border-blue-600 dark:border-blue-400'
                           : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-[#0A1D3D] dark:hover:text-white'
                       }`}
                     >
@@ -378,22 +358,6 @@ export function TopNav({
               </nav>
 
               <div className="p-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0B152C]/70 space-y-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    onOpenShare();
-                  }}
-                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
-                    isShareActive
-                      ? 'bg-lime-50 text-lime-800 border border-lime-300 dark:bg-lime-950/60 dark:text-lime-300 dark:border-lime-700/70'
-                      : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <Share2 className="w-4 h-4 shrink-0" />
-                  <span>{isShareActive ? 'Live Share (On)' : 'Live Share'}</span>
-                </button>
-
                 {authLoading ? (
                   <div className="px-3.5 py-2.5 text-xs text-slate-500 dark:text-slate-400">
                     Checking account...
@@ -432,7 +396,7 @@ export function TopNav({
                       setMobileMenuOpen(false);
                       onOpenAuth();
                     }}
-                    className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold text-white bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 transition-colors text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+                    className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 transition-colors text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
                   >
                     <LogIn className="w-4 h-4 shrink-0" />
                     <span>Account / Sign in</span>

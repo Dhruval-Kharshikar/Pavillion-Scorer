@@ -21,6 +21,7 @@ interface HomeDashboardProps {
   onContinueMatch: (match: CricketMatch, initialTab: 'live' | 'scorecard') => void;
   onViewScorecard: (match: CricketMatch, initialTab: 'live' | 'scorecard') => void;
   onDeleteMatch?: (matchId: string) => void;
+  onShareMatch?: (match: CricketMatch) => void;
   onViewAllHistory: () => void;
   onViewRivalries: () => void;
   onOpenAuth: (mode: 'login' | 'signup') => void;
@@ -36,6 +37,7 @@ export function HomeDashboard({
   onContinueMatch,
   onViewScorecard,
   onDeleteMatch,
+  onShareMatch,
   onViewAllHistory,
   onOpenAuth,
 }: HomeDashboardProps) {
@@ -57,11 +59,8 @@ export function HomeDashboard({
   return (
     <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-4 sm:py-10 pb-24 md:pb-12 space-y-5 sm:space-y-8">
       {/* 1. Header & Personalized Welcome */}
-      <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6 shadow-sm">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 sm:gap-6">
         <div className="space-y-1 max-w-xl">
-          <p className="text-[10px] sm:text-xs font-semibold text-blue-700 dark:text-blue-400 uppercase tracking-wider">
-            Your cricket dashboard
-          </p>
           <h1 className="font-display text-xl sm:text-3xl font-bold tracking-tight text-[#0A1D3D] dark:text-white">
             {firstName ? `Welcome back, ${firstName}` : 'Welcome to Pavilion Scorer'}
           </h1>
@@ -74,7 +73,7 @@ export function HomeDashboard({
           <button
             type="button"
             onClick={onStartMatch}
-            className="min-h-[38px] sm:min-h-[44px] px-4 sm:px-5 py-2 sm:py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 sm:gap-2 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+            className="min-h-[38px] sm:min-h-[44px] px-4 sm:px-5 py-2 sm:py-2.5 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 sm:gap-2 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
           >
             <PlusCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
             <span>Start Match</span>
@@ -173,6 +172,7 @@ export function HomeDashboard({
             clickableCards
             onOpenMatch={onContinueMatch}
             onDeleteMatch={onDeleteMatch}
+            onShareMatch={onShareMatch}
           />
         ) : (
           <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-3">
@@ -212,9 +212,7 @@ export function HomeDashboard({
               onClick={onViewAllHistory}
               className="text-[11px] sm:text-sm font-semibold text-blue-700 dark:text-blue-400 hover:underline inline-flex items-center gap-1 whitespace-nowrap shrink-0"
             >
-              <span>
-                View All{completedMatches.length > 0 ? ` (${completedMatches.length})` : ''}
-              </span>
+              <span>View All</span>
               <ArrowRight className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
             </button>
           )}
@@ -241,7 +239,7 @@ export function HomeDashboard({
             <button
               type="button"
               onClick={() => onOpenAuth('login')}
-              className="mt-1 min-h-[40px] px-4 py-2 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5"
+              className="mt-1 min-h-[40px] px-4 py-2 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5"
             >
               <LogIn className="w-3.5 h-3.5" />
               <span>Sign in with Google</span>
@@ -252,6 +250,7 @@ export function HomeDashboard({
             matches={recentCompleted}
             clickableCards
             onOpenMatch={onViewScorecard}
+            onShareMatch={onShareMatch}
           />
         ) : (
           <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-2">

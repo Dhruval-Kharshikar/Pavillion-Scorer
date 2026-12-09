@@ -144,12 +144,12 @@ export function EditMatchModal({
         transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
         className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl"
       >
-        <div className="px-6 py-4 bg-[#0A1D3D] text-white flex items-center justify-between gap-4">
+        <div className="px-6 py-4 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between gap-4">
           <div>
-            <h2 id="edit-match-title" className="font-display text-lg font-bold">
+            <h2 id="edit-match-title" className="font-display text-lg font-bold text-slate-900 dark:text-white">
               Edit Match Details
             </h2>
-            <p className="text-xs text-blue-200 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-blue-200 mt-0.5">
               Update teams, short codes, overs, and current players.
             </p>
           </div>
@@ -157,7 +157,7 @@ export function EditMatchModal({
             type="button"
             onClick={onClose}
             aria-label="Close edit match modal"
-            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-blue-100 hover:text-white hover:bg-white/15 transition-colors"
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 dark:text-blue-100 dark:hover:text-white dark:hover:bg-white/15 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -230,7 +230,7 @@ export function EditMatchModal({
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Overs per Innings
               <span className="ml-2 font-normal text-slate-500 dark:text-slate-400">
-                (Min {minOvers} · Bowled {formatOvers(maxLegalBalls)} ov)
+                (Min {minOvers} | Bowled {formatOvers(maxLegalBalls)} ov)
               </span>
               <input
                 type="number"
@@ -320,7 +320,7 @@ export function EditMatchModal({
             </button>
             <button
               type="submit"
-              className="min-h-[42px] px-5 py-2 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors"
+              className="min-h-[42px] px-5 py-2 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors"
             >
               Save Changes
             </button>

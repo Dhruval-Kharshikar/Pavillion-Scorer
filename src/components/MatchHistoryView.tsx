@@ -20,8 +20,10 @@ interface MatchHistoryViewProps {
   error?: string | null;
   onOpenMatch: (match: CricketMatch, initialTab: 'live' | 'scorecard') => void;
   onDeleteMatch: (matchId: string) => void;
+  onShareMatch?: (match: CricketMatch) => void;
   onNewMatch: () => void;
   onOpenAuth: (mode: 'login' | 'signup') => void;
+  onBack: () => void;
 }
 
 type DateRangeFilter = 'all' | '7days' | '30days' | 'this_year';
@@ -36,8 +38,10 @@ export function MatchHistoryView({
   error = null,
   onOpenMatch,
   onDeleteMatch,
+  onShareMatch,
   onNewMatch,
   onOpenAuth,
+  onBack,
 }: MatchHistoryViewProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [formatFilter, setFormatFilter] = useState<'all' | MatchFormat>('all');
@@ -85,7 +89,16 @@ export function MatchHistoryView({
 
   if (!user) {
     return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12 pb-24">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-12 pb-24 space-y-4">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Go back"
+          title="Go back"
+          className="p-1.5 -ml-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
+        >
+          <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+        </button>
         <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 sm:p-10 text-center shadow-sm">
           <h1 className="font-display text-2xl font-bold text-[#0A1D3D] dark:text-white">
             Sign in to view your Match History
@@ -98,7 +111,7 @@ export function MatchHistoryView({
             <button
               type="button"
               onClick={() => onOpenAuth('login')}
-              className="min-h-[44px] px-5 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2"
+              className="min-h-[44px] px-5 py-2.5 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2"
             >
               <LogIn className="w-4 h-4" />
               <span>Log in with Google</span>
@@ -125,6 +138,15 @@ export function MatchHistoryView({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4">
         <div>
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Go back"
+            title="Go back"
+            className="mb-1.5 p-1.5 -ml-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
+          >
+            <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+          </button>
           <h1 className="font-display text-xl sm:text-3xl font-bold tracking-tight text-[#0A1D3D] dark:text-white">
             Match History
           </h1>
@@ -136,7 +158,7 @@ export function MatchHistoryView({
         <button
           type="button"
           onClick={onNewMatch}
-          className="min-h-[38px] sm:min-h-[40px] px-3.5 sm:px-4 py-1.5 sm:py-2 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto shadow-sm"
+          className="min-h-[38px] sm:min-h-[40px] px-3.5 sm:px-4 py-1.5 sm:py-2 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto shadow-sm"
         >
           <PlusCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
           <span>Start Match</span>
@@ -154,11 +176,11 @@ export function MatchHistoryView({
         </div>
       )}
 
-      {/* Search and Filter Controls — Single-line row */}
+      {/* Search and Filter Controls — Stacked on mobile, single-line row on tablet/desktop */}
       <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-2.5 sm:p-4 shadow-sm">
-        <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2.5 w-full">
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 dark:text-slate-500 absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-2.5 w-full">
+          <div className="relative w-full sm:flex-1 min-w-0">
+            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={searchTerm}
@@ -166,60 +188,62 @@ export function MatchHistoryView({
                 setSearchTerm(e.target.value);
                 setCurrentPage(1);
               }}
-              placeholder="Search..."
+              placeholder="Search teams, venue, or match..."
               aria-label="Search matches by team or venue"
-              className="w-full pl-7 sm:pl-9 pr-2 sm:pr-3.5 py-1.5 sm:py-2 text-[11px] sm:text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
+              className="w-full pl-9 pr-3.5 py-2 text-xs sm:text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
             />
           </div>
 
-          <span className="hidden md:inline-flex font-semibold text-xs text-slate-500 dark:text-slate-400 items-center gap-1 shrink-0">
-            <Filter className="w-3.5 h-3.5" />
-            <span>Filter:</span>
-          </span>
+          <div className="grid grid-cols-3 sm:flex items-center gap-1.5 sm:gap-2.5 w-full sm:w-auto shrink-0">
+            <span className="hidden md:inline-flex font-semibold text-xs text-slate-500 dark:text-slate-400 items-center gap-1 shrink-0">
+              <Filter className="w-3.5 h-3.5" />
+              <span>Filter:</span>
+            </span>
 
-          <select
-            aria-label="Filter by match format"
-            value={formatFilter}
-            onChange={(e) => {
-              setFormatFilter(e.target.value as 'all' | MatchFormat);
-              setCurrentPage(1);
-            }}
-            className="w-[66px] sm:w-auto shrink-0 px-1.5 sm:px-2.5 py-1.5 sm:py-2 text-[11px] sm:text-xs bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none"
-          >
-            <option value="all">Format</option>
-            <option value="T10">T10</option>
-            <option value="T20">T20</option>
-            <option value="ODI">ODI</option>
-            <option value="CUSTOM">Custom</option>
-          </select>
+            <select
+              aria-label="Filter by match format"
+              value={formatFilter}
+              onChange={(e) => {
+                setFormatFilter(e.target.value as 'all' | MatchFormat);
+                setCurrentPage(1);
+              }}
+              className="w-full sm:w-auto shrink-0 px-2 sm:px-2.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none"
+            >
+              <option value="all">Format</option>
+              <option value="T10">T10</option>
+              <option value="T20">T20</option>
+              <option value="ODI">ODI</option>
+              <option value="CUSTOM">Custom</option>
+            </select>
 
-          <select
-            aria-label="Filter by date range"
-            value={dateFilter}
-            onChange={(e) => {
-              setDateFilter(e.target.value as DateRangeFilter);
-              setCurrentPage(1);
-            }}
-            className="w-[68px] sm:w-auto shrink-0 px-1.5 sm:px-2.5 py-1.5 sm:py-2 text-[11px] sm:text-xs bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none"
-          >
-            <option value="all">Dates</option>
-            <option value="7days">7 Days</option>
-            <option value="30days">30 Days</option>
-            <option value="this_year">This Year</option>
-          </select>
+            <select
+              aria-label="Filter by date range"
+              value={dateFilter}
+              onChange={(e) => {
+                setDateFilter(e.target.value as DateRangeFilter);
+                setCurrentPage(1);
+              }}
+              className="w-full sm:w-auto shrink-0 px-2 sm:px-2.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none"
+            >
+              <option value="all">All Time</option>
+              <option value="7days">7 Days</option>
+              <option value="30days">30 Days</option>
+              <option value="this_year">This Year</option>
+            </select>
 
-          <select
-            aria-label="Sort matches"
-            value={sortOrder}
-            onChange={(e) => {
-              setSortOrder(e.target.value as SortOrder);
-              setCurrentPage(1);
-            }}
-            className="w-[66px] sm:w-auto shrink-0 px-1.5 sm:px-2.5 py-1.5 sm:py-2 text-[11px] sm:text-xs bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none"
-          >
-            <option value="newest">Newest</option>
-            <option value="oldest">Oldest</option>
-          </select>
+            <select
+              aria-label="Sort matches"
+              value={sortOrder}
+              onChange={(e) => {
+                setSortOrder(e.target.value as SortOrder);
+                setCurrentPage(1);
+              }}
+              className="w-full sm:w-auto shrink-0 px-2 sm:px-2.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none"
+            >
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -253,7 +277,7 @@ export function MatchHistoryView({
             <button
               type="button"
               onClick={onNewMatch}
-              className="mt-3 min-h-[44px] px-5 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 shadow-sm"
+              className="mt-3 min-h-[44px] px-5 py-2.5 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 shadow-sm"
             >
               <PlusCircle className="w-4 h-4" />
               <span>Start First Match</span>
@@ -269,6 +293,7 @@ export function MatchHistoryView({
             matches={paginatedMatches}
             onOpenMatch={onOpenMatch}
             onDeleteMatch={onDeleteMatch}
+            onShareMatch={onShareMatch}
           />
 
           {totalPages > 1 && (
