@@ -57,8 +57,9 @@ export function MatchSummaryTab({
               <div className="p-2.5 sm:p-4 divide-y divide-slate-200/80 dark:divide-white/15 min-w-0">
                 {top1.sortedBatters.map((b) => (
                   <div key={b.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5 sm:gap-3 py-1.5 sm:py-2 items-center">
-                    <span className="font-display font-semibold uppercase tracking-wide truncate text-[#0A1D3D] dark:text-white">
-                      {b.name}
+                    <span className="font-display font-semibold uppercase tracking-wide min-w-0 inline-flex items-baseline text-[#0A1D3D] dark:text-white">
+                      <span className="truncate">{b.name}</span>
+                      {!b.isOut && <span className="shrink-0">*</span>}
                     </span>
                     <div className="flex items-center justify-end gap-1.5 sm:gap-3 tabular-nums font-semibold shrink-0">
                       <span className="text-slate-900 dark:text-white text-right">{b.runs}</span>
@@ -101,8 +102,9 @@ export function MatchSummaryTab({
                 <div className="p-2.5 sm:p-4 divide-y divide-slate-200/80 dark:divide-white/15 min-w-0">
                   {top2.sortedBatters.map((b) => (
                     <div key={b.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5 sm:gap-3 py-1.5 sm:py-2 items-center">
-                      <span className="font-display font-semibold uppercase tracking-wide truncate text-emerald-950 dark:text-white">
-                        {b.name}
+                      <span className="font-display font-semibold uppercase tracking-wide min-w-0 inline-flex items-baseline text-emerald-950 dark:text-white">
+                        <span className="truncate">{b.name}</span>
+                        {!b.isOut && <span className="shrink-0">*</span>}
                       </span>
                       <div className="flex items-center justify-end gap-1.5 sm:gap-3 tabular-nums font-semibold shrink-0">
                         <span className="text-slate-900 dark:text-white text-right">{b.runs}</span>

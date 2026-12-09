@@ -14,7 +14,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { CricketMatch, InningsData, Rivalry } from '../types/cricket';
-import { deriveShortCode } from '../utils/scoringEngine';
+import { deriveShortCode, normalizeCompletedResultText } from '../utils/scoringEngine';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
 function safeInt(val: unknown, min: number, max: number): number {
@@ -510,6 +510,9 @@ function mapDocToMatch(
   d: Record<string, unknown>,
   fallbackOwnerId = ''
 ): CricketMatch {
+  const status: CricketMatch['status'] = d.status === 'completed' ? 'completed' : 'in_progress';
+  const innings1 = normalizeInnings(d.innings1);
+  const innings2 = d.innings2 ? normalizeInnings(d.innings2) : null;
   return {
     id: docId,
     ownerId: String(d.ownerId || fallbackOwnerId),
@@ -523,11 +526,11 @@ function mapDocToMatch(
     teamBShort: String(d.teamBShort || 'TMB'),
     tossWinner: String(d.tossWinner || 'Team A'),
     tossDecision: d.tossDecision === 'bowl' ? 'bowl' : 'bat',
-    status: d.status === 'completed' ? 'completed' : 'in_progress',
+    status,
     currentInnings: d.currentInnings === 2 ? 2 : 1,
-    resultText: String(d.resultText || ''),
-    innings1: normalizeInnings(d.innings1),
-    innings2: d.innings2 ? normalizeInnings(d.innings2) : null,
+    resultText: normalizeCompletedResultText(status, innings2, String(d.resultText || '')),
+    innings1,
+    innings2,
     isShared: Boolean(d.isShared),
     createdAtMs: timestampToMs(d.createdAt),
     updatedAtMs: timestampToMs(d.updatedAt),

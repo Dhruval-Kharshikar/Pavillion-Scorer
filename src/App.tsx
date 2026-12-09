@@ -1241,7 +1241,7 @@ export default function App() {
         };
         next.resultText = prev.innings2
           ? computeLiveResultText(next)
-          : `${prev.innings1.battingTeam} ${prev.innings1.runs}/${prev.innings1.wickets} | Match Concluded`;
+          : 'No Result';
         return next;
       },
       true
@@ -1776,6 +1776,7 @@ export default function App() {
               >
                 <NewMatchSetup
                   user={user}
+                  matches={shareableMatches}
                   initialTeams={initialNewMatchTeams}
                   onStartMatch={handleStartMatch}
                   onOpenAuth={handleOpenAuth}
@@ -2277,6 +2278,7 @@ export default function App() {
                     >
                       <LiveScoreTab
                         match={activeLiveMatch}
+                        matches={shareableMatches}
                         onRecordBall={handleRecordBall}
                         onUndoBall={handleUndoBall}
                         onSwapStrike={handleSwapStrike}

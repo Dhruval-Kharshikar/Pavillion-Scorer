@@ -17,8 +17,16 @@ export function getTeamOutcome(match: CricketMatch): {
   inn1Faded: boolean;
   inn2Faded: boolean;
 } {
-  if (match.status !== 'completed' || !match.innings2) {
-    return { inn1Faded: false, inn2Faded: false };
+  if (match.status !== 'completed') {
+    const inn1Done = Boolean(match.innings1?.isCompleted || match.innings2);
+    const inn2NotStartedOrDone = Boolean(!match.innings2 || match.innings2.isCompleted);
+    return {
+      inn1Faded: inn1Done,
+      inn2Faded: inn2NotStartedOrDone,
+    };
+  }
+  if (!match.innings2) {
+    return { inn1Faded: false, inn2Faded: true };
   }
   if (match.innings1.runs > match.innings2.runs) {
     return { inn1Faded: false, inn2Faded: true };

@@ -510,7 +510,22 @@ export function undoLastBallInMatch(match: CricketMatch): CricketMatch {
   return nextMatch;
 }
 
+export function normalizeCompletedResultText(
+  status: CricketMatch['status'],
+  innings2: InningsData | null | undefined,
+  resultText: string
+): string {
+  const cleaned = resultText.trim();
+  if (status === 'completed' && (!innings2 || /\bmatch concluded\b/i.test(cleaned))) {
+    return 'No Result';
+  }
+  return cleaned;
+}
+
 export function computeLiveResultText(match: CricketMatch): string {
+  if (match.status === 'completed' && !match.innings2) {
+    return 'No Result';
+  }
   if (match.currentInnings === 1) {
     const inn1 = match.innings1;
     if (inn1.isCompleted) {
@@ -808,4 +823,107 @@ export function getRivalryDisplayHeading(
 
   return trimmedName;
 }
+
+export interface KnownTeamOption {
+  name: string;
+  shortCode: string;
+}
+
+export function getKnownTeamsWithShortCodes(
+  matches: CricketMatch[] = []
+): KnownTeamOption[] {
+  const sorted = [...matches].sort(
+    (a, b) => (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0)
+  );
+  const map = new Map<string, KnownTeamOption>();
+
+  const register = (rawName?: string, rawShort?: string) => {
+    const name = (rawName || '').trim();
+    if (!name) return;
+    const key = name.toLowerCase();
+    const shortCode = (rawShort || '').trim().toUpperCase();
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, {
+        name,
+        shortCode: shortCode || deriveShortCode(name),
+      });
+    } else if (!existing.shortCode && shortCode) {
+      existing.shortCode = shortCode;
+    }
+  };
+
+  sorted.forEach((m) => {
+    register(m.teamAName, m.teamAShort);
+    register(m.teamBName, m.teamBShort);
+    if (m.innings1) {
+      register(m.innings1.battingTeam);
+      register(m.innings1.bowlingTeam);
+    }
+    if (m.innings2) {
+      register(m.innings2.battingTeam);
+      register(m.innings2.bowlingTeam);
+    }
+  });
+
+  return Array.from(map.values()).sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+  );
+}
+
+export interface TeamPlayerHistory {
+  batters: string[];
+  bowlers: string[];
+  allPlayers: string[];
+}
+
+export function getTeamPlayerHistory(
+  matches: CricketMatch[] = [],
+  teamName: string
+): TeamPlayerHistory {
+  const target = teamName.trim().toLowerCase();
+  if (!target) return { batters: [], bowlers: [], allPlayers: [] };
+
+  const sorted = [...matches].sort(
+    (a, b) => (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0)
+  );
+
+  const playerMap = new Map<string, string>();
+
+  const registerPlayer = (rawName: string | undefined | null) => {
+    const cleaned = (rawName || '').trim();
+    if (!cleaned) return;
+    const key = cleaned.toLowerCase();
+    if (!playerMap.has(key)) {
+      playerMap.set(key, cleaned);
+    }
+  };
+
+  const collectFromInnings = (inn: InningsData | null | undefined) => {
+    if (!inn) return;
+    if (inn.battingTeam.trim().toLowerCase() === target) {
+      inn.batters.forEach((b) => registerPlayer(b.name));
+    }
+    if (inn.bowlingTeam.trim().toLowerCase() === target) {
+      inn.bowlers.forEach((bw) => registerPlayer(bw.name));
+      inn.balls.forEach((ball) => registerPlayer(ball.fielderName));
+    }
+  };
+
+  sorted.forEach((m) => {
+    collectFromInnings(m.innings1);
+    collectFromInnings(m.innings2);
+  });
+
+  const allPlayers = Array.from(playerMap.values()).sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: 'base' })
+  );
+
+  return {
+    batters: allPlayers,
+    bowlers: allPlayers,
+    allPlayers,
+  };
+}
+
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { AutocompleteInput } from './AutocompleteInput';
 import { FormErrorBanner } from './FormErrorBanner';
 import {
   BallEvent,
@@ -26,11 +27,13 @@ import {
   calcStrikeRate,
   formatOvers,
   getOverSummaries,
+  getTeamPlayerHistory,
   RecordBallInput,
 } from '../utils/scoringEngine';
 
 interface LiveScoreTabProps {
   match: CricketMatch;
+  matches?: CricketMatch[];
   readOnly?: boolean;
   onRecordBall?: (input: RecordBallInput) => void;
   onUndoBall?: () => void;
@@ -118,6 +121,7 @@ const OVERS_PAGE_STEP = 20;
 
 export function LiveScoreTab({
   match,
+  matches = [],
   readOnly = false,
   onRecordBall,
   onUndoBall,
@@ -234,6 +238,116 @@ export function LiveScoreTab({
     );
     return () => anim.cancel();
   }, [bowlerError, bowlerErrorShake]);
+
+  const allMatchesWithCurrent = useMemo(() => {
+    const map = new Map<string, CricketMatch>();
+    matches.forEach((m) => map.set(m.id, m));
+    map.set(match.id, match);
+    return Array.from(map.values());
+  }, [matches, match]);
+
+  const battingTeamName = innings?.battingTeam || '';
+  const bowlingTeamName = innings?.bowlingTeam || '';
+
+  const battingTeamHistory = useMemo(
+    () => getTeamPlayerHistory(allMatchesWithCurrent, battingTeamName),
+    [allMatchesWithCurrent, battingTeamName]
+  );
+  const bowlingTeamHistory = useMemo(
+    () => getTeamPlayerHistory(allMatchesWithCurrent, bowlingTeamName),
+    [allMatchesWithCurrent, bowlingTeamName]
+  );
+
+  const inn2BattingTeam = match.innings1.bowlingTeam;
+  const inn2BowlingTeam = match.innings1.battingTeam;
+  const inn2BattingHistory = useMemo(
+    () => getTeamPlayerHistory(allMatchesWithCurrent, inn2BattingTeam),
+    [allMatchesWithCurrent, inn2BattingTeam]
+  );
+  const inn2BowlingHistory = useMemo(
+    () => getTeamPlayerHistory(allMatchesWithCurrent, inn2BowlingTeam),
+    [allMatchesWithCurrent, inn2BowlingTeam]
+  );
+
+  const inn2Opener1Options = useMemo(() => {
+    const other = inn2Opener2.trim().toLowerCase();
+    return inn2BattingHistory.batters
+      .filter((name) => !other || name.toLowerCase() !== other)
+      .map((name) => ({ value: name }));
+  }, [inn2BattingHistory.batters, inn2Opener2]);
+
+  const inn2Opener2Options = useMemo(() => {
+    const other = inn2Opener1.trim().toLowerCase();
+    return inn2BattingHistory.batters
+      .filter((name) => !other || name.toLowerCase() !== other)
+      .map((name) => ({ value: name }));
+  }, [inn2BattingHistory.batters, inn2Opener1]);
+
+  const inn2BowlerOptions = useMemo(
+    () => inn2BowlingHistory.bowlers.map((name) => ({ value: name })),
+    [inn2BowlingHistory.bowlers]
+  );
+
+  const nextBatterOptions = useMemo(() => {
+    const existingBatters = new Set(
+      (innings?.batters || []).map((b) => b.name.trim().toLowerCase())
+    );
+    return battingTeamHistory.batters
+      .filter((name) => !existingBatters.has(name.trim().toLowerCase()))
+      .map((name) => ({ value: name }));
+  }, [battingTeamHistory.batters, innings?.batters]);
+
+  const fielderOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const list: { value: string }[] = [];
+    (innings?.bowlers || []).forEach((b) => {
+      const cleaned = b.name.trim();
+      if (!cleaned) return;
+      const key = cleaned.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push({ value: cleaned });
+      }
+    });
+    bowlingTeamHistory.batters.forEach((name) => {
+      const key = name.trim().toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push({ value: name });
+      }
+    });
+    return list.sort((a, b) =>
+      a.value.localeCompare(b.value, undefined, { sensitivity: 'base' })
+    );
+  }, [innings?.bowlers, bowlingTeamHistory.batters]);
+
+  const bowlerAutocompleteOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: { value: string; meta?: string }[] = [];
+
+    (innings?.bowlers || []).forEach((b) => {
+      const cleaned = b.name.trim();
+      if (!cleaned) return;
+      const key = cleaned.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      options.push({
+        value: cleaned,
+        meta: `${formatOvers(b.legalBalls)} Ov`,
+      });
+    });
+
+    bowlingTeamHistory.bowlers.forEach((name) => {
+      const key = name.trim().toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      options.push({ value: name });
+    });
+
+    return options.sort((a, b) =>
+      a.value.localeCompare(b.value, undefined, { sensitivity: 'base' })
+    );
+  }, [innings?.bowlers, bowlingTeamHistory.bowlers]);
 
   if (!innings) return null;
 
@@ -659,17 +773,22 @@ export function LiveScoreTab({
                       {(dismissalType === 'caught' ||
                         dismissalType === 'stumped' ||
                         dismissalType === 'run_out') && (
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          Fielder / Keeper Name (Optional)
-                          <input
-                            type="text"
+                        <div className="space-y-1">
+                          <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                            Fielder / Keeper Name (Optional)
+                          </span>
+                          <AutocompleteInput
                             maxLength={40}
                             value={fielderName}
-                            onChange={(e) => setFielderName(e.target.value)}
+                            ariaLabel="Fielder / Keeper Name"
+                            options={fielderOptions}
+                            openOnFocus
+                            placement="up"
+                            onChange={(val) => setFielderName(val)}
                             placeholder="Fielder name"
-                            className="mt-1 w-full px-3 py-2 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
+                            inputClassName="w-full px-3 py-2 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
                           />
-                        </label>
+                        </div>
                       )}
 
                       {dismissalType === 'run_out' && (
@@ -899,8 +1018,8 @@ export function LiveScoreTab({
                 </p>
               </section>
             ) : (
-            <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-              <div className="px-5 sm:px-6 py-4 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
+            <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm">
+              <div className="px-5 sm:px-6 py-4 bg-slate-50 dark:bg-[#0D2144] rounded-t-2xl border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
                 <h3 className="font-display text-lg font-bold">
                   1st Innings Complete — Start 2nd Innings
                 </h3>
@@ -927,48 +1046,60 @@ export function LiveScoreTab({
                     />
                   </div>
                 )}
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Striker
-                  <input
-                    type="text"
+                <div className="space-y-1">
+                  <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Striker
+                  </span>
+                  <AutocompleteInput
                     maxLength={50}
                     value={inn2Opener1}
-                    onChange={(e) => {
-                      setInn2Opener1(e.target.value);
+                    ariaLabel="Striker"
+                    options={inn2Opener1Options}
+                    openOnFocus
+                    onChange={(val) => {
+                      setInn2Opener1(val);
                       if (inn2Error) setInn2Error(null);
                     }}
                     placeholder="Striker name"
-                    className="mt-1 w-full px-3 py-2 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
+                    inputClassName="w-full px-3 py-2 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
                   />
-                </label>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Non-Striker
-                  <input
-                    type="text"
+                </div>
+                <div className="space-y-1">
+                  <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Non-Striker
+                  </span>
+                  <AutocompleteInput
                     maxLength={50}
                     value={inn2Opener2}
-                    onChange={(e) => {
-                      setInn2Opener2(e.target.value);
+                    ariaLabel="Non-Striker"
+                    options={inn2Opener2Options}
+                    openOnFocus
+                    onChange={(val) => {
+                      setInn2Opener2(val);
                       if (inn2Error) setInn2Error(null);
                     }}
                     placeholder="Non-striker name"
-                    className="mt-1 w-full px-3 py-2 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
+                    inputClassName="w-full px-3 py-2 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
                   />
-                </label>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Opening Bowler
-                  <input
-                    type="text"
+                </div>
+                <div className="space-y-1">
+                  <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Opening Bowler
+                  </span>
+                  <AutocompleteInput
                     maxLength={50}
                     value={inn2Bowler}
-                    onChange={(e) => {
-                      setInn2Bowler(e.target.value);
+                    ariaLabel="Opening Bowler"
+                    options={inn2BowlerOptions}
+                    openOnFocus
+                    onChange={(val) => {
+                      setInn2Bowler(val);
                       if (inn2Error) setInn2Error(null);
                     }}
                     placeholder="Bowler name"
-                    className="mt-1 w-full px-3 py-2 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
+                    inputClassName="w-full px-3 py-2 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
                   />
-                </label>
+                </div>
                 <div className="sm:col-span-3 flex justify-end pt-2">
                   <button
                     type="submit"
@@ -1004,18 +1135,22 @@ export function LiveScoreTab({
                 noValidate
                 className="flex flex-col sm:flex-row gap-2.5"
               >
-                <input
-                  type="text"
-                  maxLength={50}
-                  autoFocus
-                  value={nextBatterName}
-                  onChange={(e) => {
-                    setNextBatterName(e.target.value);
-                    if (nextBatterError) setNextBatterError(null);
-                  }}
-                  placeholder={`Batter ${innings.batters.length + 1} name`}
-                  className="w-full min-w-0 sm:flex-1 px-3.5 py-2.5 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
-                />
+                <div className="w-full min-w-0 sm:flex-1">
+                  <AutocompleteInput
+                    maxLength={50}
+                    autoFocus
+                    value={nextBatterName}
+                    ariaLabel={`Batter ${innings.batters.length + 1} name`}
+                    options={nextBatterOptions}
+                    openOnFocus
+                    onChange={(val) => {
+                      setNextBatterName(val);
+                      if (nextBatterError) setNextBatterError(null);
+                    }}
+                    placeholder={`Batter ${innings.batters.length + 1} name`}
+                    inputClassName="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
+                  />
+                </div>
                 <button
                   type="submit"
                   className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
@@ -1028,8 +1163,8 @@ export function LiveScoreTab({
           )}
 
           {/* On-Crease Batters & Current Bowler Table */}
-          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-            <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between gap-4">
+          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm">
+            <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-slate-50 dark:bg-[#0D2144] rounded-t-2xl border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between gap-4">
               <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
                 Batters at Crease
               </h3>
@@ -1171,36 +1306,10 @@ export function LiveScoreTab({
 
             {/* Choose Bowler Panel */}
             {isBowlerChooserOpen && (
-              <div className="p-4 bg-slate-50 dark:bg-[#070E20] border-t border-slate-200 dark:border-slate-800 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-[#0A1D3D] dark:text-blue-200">
-                    Choose Bowler
-                  </p>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Nothing selected by default
-                  </span>
-                </div>
-
-                {/* Existing Bowlers List */}
-                <div className="flex flex-wrap gap-2">
-                  {innings.bowlers.map((bowler) => {
-                    const isTentativelyPicked = selectedBowlerId === bowler.id;
-                    return (
-                      <button
-                        key={bowler.id}
-                        type="button"
-                        onClick={() => handlePickExistingBowler(bowler)}
-                        className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
-                          isTentativelyPicked
-                            ? 'bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white border-blue-600 dark:border-blue-700'
-                            : 'bg-white dark:bg-[#0B152C] text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-blue-50 hover:border-blue-600 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        {bowler.name} ({formatOvers(bowler.legalBalls)})
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="p-4 bg-slate-50 dark:bg-[#070E20] border-t border-slate-200 dark:border-slate-800 rounded-b-2xl space-y-3">
+                <p className="text-xs font-semibold text-[#0A1D3D] dark:text-blue-200">
+                  Choose Bowler
+                </p>
 
                 {/* Same Bowler Warning Confirmation */}
                 {sameBowlerWarning && (
@@ -1241,23 +1350,36 @@ export function LiveScoreTab({
                   onDismiss={() => setBowlerError(null)}
                 />
 
-                {/* Add / Confirm Bowler Form (responsive on mobile) */}
+                {/* Add / Confirm Bowler Form with Autocomplete */}
                 <form
                   onSubmit={handleBowlerFormSubmit}
                   className="flex flex-col sm:flex-row gap-2"
                 >
-                  <input
-                    type="text"
-                    maxLength={50}
-                    value={newBowlerName}
-                    onChange={(e) => {
-                      setNewBowlerName(e.target.value);
-                      if (bowlerError) setBowlerError(null);
-                      if (sameBowlerWarning) setSameBowlerWarning(null);
-                    }}
-                    placeholder="Enter bowler name or pick above"
-                    className="w-full min-w-0 sm:flex-1 px-3 py-2 text-xs sm:text-sm bg-white dark:bg-[#0B152C] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
-                  />
+                  <div className="w-full min-w-0 sm:flex-1">
+                    <AutocompleteInput
+                      maxLength={50}
+                      value={newBowlerName}
+                      ariaLabel="Bowler name"
+                      options={bowlerAutocompleteOptions}
+                      openOnFocus
+                      onChange={(val) => {
+                        setNewBowlerName(val);
+                        setSelectedBowlerId(null);
+                        if (bowlerError) setBowlerError(null);
+                        if (sameBowlerWarning) setSameBowlerWarning(null);
+                      }}
+                      onSelectOption={(opt) => {
+                        const matched = innings.bowlers.find(
+                          (b) => b.name.trim().toLowerCase() === opt.value.trim().toLowerCase()
+                        );
+                        if (matched) {
+                          setSelectedBowlerId(matched.id);
+                        }
+                      }}
+                      placeholder="Type bowler name..."
+                      inputClassName="w-full px-3 py-2 text-xs sm:text-sm bg-white dark:bg-[#0B152C] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
+                    />
+                  </div>
                   <button
                     type="submit"
                     className="w-full sm:w-auto min-h-[40px] px-4 py-2 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0"

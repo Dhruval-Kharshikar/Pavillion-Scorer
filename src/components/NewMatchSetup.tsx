@@ -1,13 +1,19 @@
-import { useEffect, useState, FormEvent } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
-import { ArrowLeft, ArrowRight, LogIn } from 'lucide-react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { MatchFormat, NewMatchConfig, TossDecision } from '../types/cricket';
-import { deriveShortCode } from '../utils/scoringEngine';
+import { CricketMatch, MatchFormat, NewMatchConfig, TossDecision } from '../types/cricket';
+import {
+  deriveShortCode,
+  getKnownTeamsWithShortCodes,
+  getTeamPlayerHistory,
+} from '../utils/scoringEngine';
+import { AutocompleteInput } from './AutocompleteInput';
 import { FormErrorBanner } from './FormErrorBanner';
 
 interface NewMatchSetupProps {
   user: User | null;
+  matches?: CricketMatch[];
   onStartMatch: (config: NewMatchConfig) => void;
   onOpenAuth: (mode: 'login' | 'signup') => void;
   onBack: () => void;
@@ -32,8 +38,8 @@ const FORMAT_OVERS: Record<MatchFormat, number> = {
 
 export function NewMatchSetup({
   user,
+  matches = [],
   onStartMatch,
-  onOpenAuth,
   onBack,
   initialTeams,
 }: NewMatchSetupProps) {
@@ -91,6 +97,58 @@ export function NewMatchSetup({
 
   const autoShortA = deriveShortCode(teamAName);
   const autoShortB = deriveShortCode(teamBName);
+
+  const knownTeams = useMemo(() => getKnownTeamsWithShortCodes(matches), [matches]);
+
+  const teamAOptions = useMemo(() => {
+    const other = teamBName.trim().toLowerCase();
+    return knownTeams
+      .filter((t) => !other || t.name.toLowerCase() !== other)
+      .map((t) => ({ value: t.name, meta: t.shortCode || undefined }));
+  }, [knownTeams, teamBName]);
+
+  const teamBOptions = useMemo(() => {
+    const other = teamAName.trim().toLowerCase();
+    return knownTeams
+      .filter((t) => !other || t.name.toLowerCase() !== other)
+      .map((t) => ({ value: t.name, meta: t.shortCode || undefined }));
+  }, [knownTeams, teamAName]);
+
+  const battingFirstTeam =
+    (tossTeam === 'A' && tossDecision === 'bat') ||
+    (tossTeam === 'B' && tossDecision === 'bowl')
+      ? teamAName
+      : teamBName;
+  const bowlingFirstTeam =
+    battingFirstTeam === teamAName ? teamBName : teamAName;
+
+  const battingTeamPlayers = useMemo(
+    () => getTeamPlayerHistory(matches, battingFirstTeam),
+    [matches, battingFirstTeam]
+  );
+  const bowlingTeamPlayers = useMemo(
+    () => getTeamPlayerHistory(matches, bowlingFirstTeam),
+    [matches, bowlingFirstTeam]
+  );
+
+  const opener1Options = useMemo(() => {
+    const other = opener2Name.trim().toLowerCase();
+    return battingTeamPlayers.batters
+      .filter((name) => !other || name.toLowerCase() !== other)
+      .map((name) => ({ value: name }));
+  }, [battingTeamPlayers.batters, opener2Name]);
+
+  const opener2Options = useMemo(() => {
+    const other = opener1Name.trim().toLowerCase();
+    return battingTeamPlayers.batters
+      .filter((name) => !other || name.toLowerCase() !== other)
+      .map((name) => ({ value: name }));
+  }, [battingTeamPlayers.batters, opener1Name]);
+
+  const openingBowlerOptions = useMemo(
+    () => bowlingTeamPlayers.bowlers.map((name) => ({ value: name })),
+    [bowlingTeamPlayers.bowlers]
+  );
 
   const handleNextStep = () => {
     if (activeStep === 'teams') {
@@ -291,24 +349,32 @@ export function NewMatchSetup({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div className="space-y-3">
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          Team A Name
-                          <input
-                            type="text"
+                        <div className="space-y-1.5">
+                          <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                            Team A Name
+                          </span>
+                          <AutocompleteInput
                             maxLength={60}
                             value={teamAName}
-                            onChange={(e) => {
-                              setTeamAName(e.target.value);
+                            ariaLabel="Team A Name"
+                            options={teamAOptions}
+                            onChange={(val) => {
+                              setTeamAName(val);
                               setFormError(null);
                             }}
-                            className={`mt-1.5 w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border rounded-xl focus:outline-none transition-colors ${
+                            onSelectOption={(opt) => {
+                              if (opt.meta && !teamAShort.trim()) {
+                                setTeamAShort(opt.meta);
+                              }
+                            }}
+                            inputClassName={`w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border rounded-xl focus:outline-none transition-colors ${
                               formError && !teamAName.trim()
                                 ? 'border-red-500 focus:border-red-600 dark:border-red-500'
                                 : 'border-slate-300 dark:border-slate-700 focus:border-blue-800 dark:focus:border-blue-500'
                             }`}
                             placeholder="e.g. Royal Challengers Bangalore"
                           />
-                        </label>
+                        </div>
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                           Team A Short Code
                           <input
@@ -323,24 +389,32 @@ export function NewMatchSetup({
                       </div>
 
                       <div className="space-y-3">
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          Team B Name
-                          <input
-                            type="text"
+                        <div className="space-y-1.5">
+                          <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                            Team B Name
+                          </span>
+                          <AutocompleteInput
                             maxLength={60}
                             value={teamBName}
-                            onChange={(e) => {
-                              setTeamBName(e.target.value);
+                            ariaLabel="Team B Name"
+                            options={teamBOptions}
+                            onChange={(val) => {
+                              setTeamBName(val);
                               setFormError(null);
                             }}
-                            className={`mt-1.5 w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border rounded-xl focus:outline-none transition-colors ${
+                            onSelectOption={(opt) => {
+                              if (opt.meta && !teamBShort.trim()) {
+                                setTeamBShort(opt.meta);
+                              }
+                            }}
+                            inputClassName={`w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border rounded-xl focus:outline-none transition-colors ${
                               formError && !teamBName.trim()
                                 ? 'border-red-500 focus:border-red-600 dark:border-red-500'
                                 : 'border-slate-300 dark:border-slate-700 focus:border-blue-800 dark:focus:border-blue-500'
                             }`}
                             placeholder="e.g. Delhi Royals"
                           />
-                        </label>
+                        </div>
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                           Team B Short Code
                           <input
@@ -560,60 +634,72 @@ export function NewMatchSetup({
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        Striker (Opener 1)
-                        <input
-                          type="text"
+                      <div className="space-y-1.5">
+                        <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Striker (Opener 1)
+                        </span>
+                        <AutocompleteInput
                           maxLength={50}
                           value={opener1Name}
-                          onChange={(e) => {
-                            setOpener1Name(e.target.value);
+                          ariaLabel="Striker (Opener 1)"
+                          options={opener1Options}
+                          openOnFocus
+                          onChange={(val) => {
+                            setOpener1Name(val);
                             setFormError(null);
                           }}
                           placeholder="e.g. R. Sharma"
-                          className={`mt-1.5 w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border rounded-xl focus:outline-none transition-colors ${
+                          inputClassName={`w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border rounded-xl focus:outline-none transition-colors ${
                             formError && !opener1Name.trim()
                               ? 'border-red-500 focus:border-red-600 dark:border-red-500'
                               : 'border-slate-300 dark:border-slate-700 focus:border-blue-800 dark:focus:border-blue-500'
                           }`}
                         />
-                      </label>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        Non-Striker (Opener 2)
-                        <input
-                          type="text"
+                      </div>
+                      <div className="space-y-1.5">
+                        <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Non-Striker (Opener 2)
+                        </span>
+                        <AutocompleteInput
                           maxLength={50}
                           value={opener2Name}
-                          onChange={(e) => {
-                            setOpener2Name(e.target.value);
+                          ariaLabel="Non-Striker (Opener 2)"
+                          options={opener2Options}
+                          openOnFocus
+                          onChange={(val) => {
+                            setOpener2Name(val);
                             setFormError(null);
                           }}
                           placeholder="e.g. S. Gill"
-                          className={`mt-1.5 w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border rounded-xl focus:outline-none transition-colors ${
+                          inputClassName={`w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border rounded-xl focus:outline-none transition-colors ${
                             formError && !opener2Name.trim()
                               ? 'border-red-500 focus:border-red-600 dark:border-red-500'
                               : 'border-slate-300 dark:border-slate-700 focus:border-blue-800 dark:focus:border-blue-500'
                           }`}
                         />
-                      </label>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        Opening Bowler
-                        <input
-                          type="text"
+                      </div>
+                      <div className="space-y-1.5">
+                        <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Opening Bowler
+                        </span>
+                        <AutocompleteInput
                           maxLength={50}
                           value={openingBowlerName}
-                          onChange={(e) => {
-                            setOpeningBowlerName(e.target.value);
+                          ariaLabel="Opening Bowler"
+                          options={openingBowlerOptions}
+                          openOnFocus
+                          onChange={(val) => {
+                            setOpeningBowlerName(val);
                             setFormError(null);
                           }}
                           placeholder="e.g. J. Bumrah"
-                          className={`mt-1.5 w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border rounded-xl focus:outline-none transition-colors ${
+                          inputClassName={`w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border rounded-xl focus:outline-none transition-colors ${
                             formError && !openingBowlerName.trim()
                               ? 'border-red-500 focus:border-red-600 dark:border-red-500'
                               : 'border-slate-300 dark:border-slate-700 focus:border-blue-800 dark:focus:border-blue-500'
                           }`}
                         />
-                      </label>
+                      </div>
                     </div>
                   </motion.div>
                 )}
