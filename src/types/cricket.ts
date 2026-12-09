@@ -121,3 +121,13 @@ export interface NewMatchConfig {
   opener2Name: string;
   openingBowlerName: string;
 }
+
+export interface Rivalry {
+  id: string;
+  name: string;
+  teamA: string;
+  teamB: string;
+  description?: string;
+  createdAtMs: number;
+}
+

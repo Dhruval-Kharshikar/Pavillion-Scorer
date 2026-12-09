@@ -4,12 +4,14 @@ import { ArrowLeft, Pencil, PlusCircle } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { AuthGateModal } from './components/AuthGateModal';
 import { EditMatchModal } from './components/EditMatchModal';
+import { HomeDashboard } from './components/HomeDashboard';
 import { LiveScoreTab } from './components/LiveScoreTab';
 import { MatchCardList } from './components/MatchCardList';
 import { MatchCompletedModal } from './components/MatchCompletedModal';
 import { MatchHistoryView } from './components/MatchHistoryView';
 import { MatchSummaryTab } from './components/MatchSummaryTab';
 import { NewMatchSetup } from './components/NewMatchSetup';
+import { RivalriesView } from './components/RivalriesView';
 import { ScorecardTab } from './components/ScorecardTab';
 import { ShareMatchModal } from './components/ShareMatchModal';
 import { AppSection, TopNav } from './components/TopNav';
@@ -57,9 +59,11 @@ function getSpectatorMatchIdFromUrl(): string | null {
 }
 
 const SECTION_ORDER: Record<AppSection, number> = {
-  new_match: 0,
-  scorer: 1,
+  home: 0,
+  start_match: 1,
   history: 2,
+  rivalries: 3,
+  scorer: 4,
 };
 
 const SCORING_TAB_ORDER: Record<ScoringTab, number> = {
@@ -129,7 +133,7 @@ export default function App() {
   const [spectatorTab, setSpectatorTab] = useState<SpectatorTab>('live');
   const [spectatorTabDirection, setSpectatorTabDirection] = useState<1 | -1>(1);
 
-  const [activeSection, setActiveSection] = useState<AppSection>('new_match');
+  const [activeSection, setActiveSection] = useState<AppSection>('home');
   const [sectionDirection, setSectionDirection] = useState<1 | -1>(1);
   const [scoringTab, setScoringTab] = useState<ScoringTab>('live');
   const [tabDirection, setTabDirection] = useState<1 | -1>(1);
@@ -843,6 +847,7 @@ export default function App() {
       setArchivedTab(mappedArchived);
       setArchivedTabDirection(mappedArchived === 'scorecard' ? 1 : -1);
       setViewingArchivedMatch(match);
+      navigateSection('history');
       return;
     }
     setViewingArchivedMatch(null);
@@ -864,6 +869,7 @@ export default function App() {
     setActiveMatch(match);
     setScoringTab(initialTab);
     setTabDirection(initialTab === 'scorecard' ? 1 : -1);
+    navigateSection('scorer');
   };
 
   const clearCompletedLiveMatch = () => {
@@ -880,6 +886,7 @@ export default function App() {
 
   const handleCompletionContinue = () => {
     clearCompletedLiveMatch();
+    navigateSection('home');
   };
 
   const handleCompletionViewScorecard = () => {
@@ -890,7 +897,7 @@ export default function App() {
       setArchivedTabDirection(1);
       setViewingArchivedMatch(completed);
       setSectionDirection(1);
-      setActiveSection('history');
+      navigateSection('history');
     } else {
       navigateSection('history');
     }
@@ -974,6 +981,20 @@ export default function App() {
       ? [activeMatch]
       : []),
   ].sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs));
+
+  const completedMatches = matchesHistory
+    .filter((m) => m.status === 'completed')
+    .sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs));
+
+  const [initialNewMatchTeams, setInitialNewMatchTeams] = useState<{
+    teamA: string;
+    teamB: string;
+  } | null>(null);
+
+  const handleStartMatchWithTeams = (tA: string, tB: string) => {
+    setInitialNewMatchTeams({ teamA: tA, teamB: tB });
+    navigateSection('start_match');
+  };
 
   const activeLiveMatch = activeMatch;
   const isSpectatorMode = Boolean(spectatorMatchId);
@@ -1180,9 +1201,35 @@ export default function App() {
               </motion.div>
             )}
 
-            {!isSpectatorMode && activeSection === 'new_match' && (
+            {!isSpectatorMode && activeSection === 'home' && (
               <motion.div
-                key="section-new-match"
+                key="section-home"
+                initial={{ opacity: 0, x: sectionDirection * 28 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -sectionDirection * 28 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <HomeDashboard
+                  user={user}
+                  liveMatches={liveMatches}
+                  completedMatches={completedMatches}
+                  loading={historyLoading}
+                  onStartMatch={() => {
+                    setInitialNewMatchTeams(null);
+                    navigateSection('start_match');
+                  }}
+                  onContinueMatch={handleOpenScorerMatch}
+                  onViewScorecard={handleOpenHistoryMatch}
+                  onViewAllHistory={() => navigateSection('history')}
+                  onViewRivalries={() => navigateSection('rivalries')}
+                  onOpenAuth={handleOpenAuth}
+                />
+              </motion.div>
+            )}
+
+            {!isSpectatorMode && activeSection === 'start_match' && (
+              <motion.div
+                key="section-start-match"
                 initial={{ opacity: 0, x: sectionDirection * 28 }}
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -sectionDirection * 28 }}
@@ -1190,7 +1237,27 @@ export default function App() {
               >
                 <NewMatchSetup
                   user={user}
+                  initialTeams={initialNewMatchTeams}
                   onStartMatch={handleStartMatch}
+                  onOpenAuth={handleOpenAuth}
+                />
+              </motion.div>
+            )}
+
+            {!isSpectatorMode && activeSection === 'rivalries' && (
+              <motion.div
+                key="section-rivalries"
+                initial={{ opacity: 0, x: sectionDirection * 28 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -sectionDirection * 28 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <RivalriesView
+                  user={user}
+                  matches={matchesHistory}
+                  loading={historyLoading}
+                  onStartRivalryMatch={handleStartMatchWithTeams}
+                  onOpenMatch={handleOpenHistoryMatch}
                   onOpenAuth={handleOpenAuth}
                 />
               </motion.div>
@@ -1246,7 +1313,10 @@ export default function App() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => navigateSection('new_match')}
+                            onClick={() => {
+                              setInitialNewMatchTeams(null);
+                              navigateSection('start_match');
+                            }}
                             className="min-h-[40px] px-3.5 py-2 bg-white hover:bg-blue-100 text-[#0A1D3D] text-xs font-semibold rounded-xl transition-colors whitespace-nowrap"
                           >
                             Start a new match
@@ -1309,7 +1379,10 @@ export default function App() {
                           <MatchSummaryTab
                             match={viewingArchivedMatch}
                             onViewScorecard={() => switchArchivedTab('scorecard')}
-                            onNewMatch={() => navigateSection('new_match')}
+                            onNewMatch={() => {
+                              setInitialNewMatchTeams(null);
+                              navigateSection('start_match');
+                            }}
                           />
                         </motion.div>
                       )}
@@ -1334,7 +1407,10 @@ export default function App() {
                     loading={historyLoading}
                     onOpenMatch={handleOpenHistoryMatch}
                     onDeleteMatch={handleDeleteHistoryMatch}
-                    onNewMatch={() => navigateSection('new_match')}
+                    onNewMatch={() => {
+                      setInitialNewMatchTeams(null);
+                      navigateSection('start_match');
+                    }}
                     onOpenAuth={handleOpenAuth}
                   />
                 )}
@@ -1362,11 +1438,22 @@ export default function App() {
                   <div className="flex items-center gap-2.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => navigateSection('new_match')}
+                      onClick={() => {
+                        setInitialNewMatchTeams(null);
+                        navigateSection('start_match');
+                      }}
                       className="min-h-[40px] px-4 py-2 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
                     >
                       <PlusCircle className="w-4 h-4" />
                       <span>Start a new match</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateSection('home')}
+                      className="min-h-[40px] px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-medium rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Dashboard</span>
                     </button>
                   </div>
                 </div>
@@ -1398,22 +1485,25 @@ export default function App() {
                       No Live Matches Ongoing
                     </h2>
                     <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
-                      Start a new match to begin ball-by-ball scoring, or inspect completed matches in your Match History.
+                      Start a new match to begin ball-by-ball scoring, or return to your dashboard to review matches.
                     </p>
                     <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                       <button
                         type="button"
-                        onClick={() => navigateSection('new_match')}
+                        onClick={() => {
+                          setInitialNewMatchTeams(null);
+                          navigateSection('start_match');
+                        }}
                         className="min-h-[44px] px-5 py-2.5 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-sm font-semibold rounded-xl transition-colors"
                       >
                         Start a new match
                       </button>
                       <button
                         type="button"
-                        onClick={() => navigateSection('history')}
-                        className="min-h-[44px] px-5 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 hover:text-[#0A1D3D] dark:hover:bg-blue-900/60 dark:hover:text-blue-100 text-slate-800 dark:text-slate-100 text-sm font-semibold rounded-xl transition-colors"
+                        onClick={() => navigateSection('home')}
+                        className="min-h-[44px] px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl transition-colors"
                       >
-                        Match History
+                        Return to Dashboard
                       </button>
                     </div>
                   </div>
@@ -1460,6 +1550,16 @@ export default function App() {
 
                     {/* Match Lifecycle Actions + Edit Match button */}
                     <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => navigateSection('home')}
+                        className="min-h-[40px] px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-medium rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                        title="Back to Dashboard"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Dashboard</span>
+                      </button>
+
                       {!user && (
                         <button
                           type="button"
@@ -1580,7 +1680,10 @@ export default function App() {
                         onSelectBowler={handleSelectBowler}
                         onStartSecondInnings={handleStartSecondInnings}
                         onViewScorecard={() => switchScoringTab('scorecard')}
-                        onNewMatch={() => navigateSection('new_match')}
+                        onNewMatch={() => {
+                          setInitialNewMatchTeams(null);
+                          navigateSection('start_match');
+                        }}
                       />
                     </motion.div>
                   )}
@@ -1620,7 +1723,10 @@ export default function App() {
                         </div>
                         <button
                           type="button"
-                          onClick={() => navigateSection('new_match')}
+                          onClick={() => {
+                            setInitialNewMatchTeams(null);
+                            navigateSection('start_match');
+                          }}
                           className="min-h-[40px] px-4 py-2 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto"
                         >
                           <PlusCircle className="w-4 h-4" />
@@ -1694,7 +1800,11 @@ export default function App() {
           onToggleShare={handleToggleMatchShare}
           onPreviewSpectator={enterSpectatorView}
           onOpenAuth={() => handleOpenAuth('login')}
-          onNewMatch={() => navigateSection('new_match')}
+          onNewMatch={() => {
+            setShareModalOpen(false);
+            setInitialNewMatchTeams(null);
+            navigateSection('start_match');
+          }}
           onClose={() => setShareModalOpen(false)}
         />
       </div>

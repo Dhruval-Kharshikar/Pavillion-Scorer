@@ -10,6 +10,7 @@ interface NewMatchSetupProps {
   user: User | null;
   onStartMatch: (config: NewMatchConfig) => void;
   onOpenAuth: (mode: 'login' | 'signup') => void;
+  initialTeams?: { teamA: string; teamB: string } | null;
 }
 
 type SetupStep = 'teams' | 'overs_venue' | 'toss' | 'players';
@@ -32,6 +33,7 @@ export function NewMatchSetup({
   user,
   onStartMatch,
   onOpenAuth,
+  initialTeams,
 }: NewMatchSetupProps) {
   const [activeStep, setActiveStep] = useState<SetupStep>('teams');
   const [stepDirection, setStepDirection] = useState<1 | -1>(1);
@@ -45,9 +47,9 @@ export function NewMatchSetup({
 
   const [format, setFormat] = useState<MatchFormat>('T20');
   const [oversLimit, setOversLimit] = useState<number>(20);
-  const [teamAName, setTeamAName] = useState('');
+  const [teamAName, setTeamAName] = useState(initialTeams?.teamA || '');
   const [teamAShort, setTeamAShort] = useState('');
-  const [teamBName, setTeamBName] = useState('');
+  const [teamBName, setTeamBName] = useState(initialTeams?.teamB || '');
   const [teamBShort, setTeamBShort] = useState('');
   const [venue, setVenue] = useState('');
   const [tossTeam, setTossTeam] = useState<'A' | 'B'>('A');
@@ -55,7 +57,7 @@ export function NewMatchSetup({
   const [opener1Name, setOpener1Name] = useState('');
   const [opener2Name, setOpener2Name] = useState('');
   const [openingBowlerName, setOpeningBowlerName] = useState('');
-  const [imgFailed, setImgFailed] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const activeIndex = SETUP_TABS.findIndex((t) => t.id === activeStep);
 
@@ -106,6 +108,8 @@ export function NewMatchSetup({
   };
 
   const handleStartMatchClick = () => {
+    if (isSubmitting) return;
+
     if (!teamAName.trim() || !teamBName.trim()) {
       goToStep('teams');
       showError('Please enter names for both Team A and Team B.');
@@ -123,6 +127,8 @@ export function NewMatchSetup({
       showError('Please enter the striker, non-striker, and opening bowler names.');
       return;
     }
+
+    setIsSubmitting(true);
 
     const resolvedTeamA = teamAName.trim() || 'Team A';
     const resolvedTeamB = teamBName.trim() || 'Team B';
@@ -163,108 +169,23 @@ export function NewMatchSetup({
     tossTeam === 'A' ? teamAName.trim() || 'Team A' : teamBName.trim() || 'Team B';
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-10 pb-24 md:pb-12">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-        {/* Left Editorial Hero & Quick Sign-in Column */}
-        <div className="lg:col-span-5 flex flex-col justify-between bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-          <div className="relative h-56 sm:h-64 lg:h-72 bg-[#0A1D3D] overflow-hidden">
-            {!imgFailed ? (
-              <img
-                src="/src/assets/images/cricket_stadium_pitch_1796620036509.jpg"
-                alt="Sunlit cricket pitch and pavilion stands"
-                referrerPolicy="no-referrer"
-                onError={() => setImgFailed(true)}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full bg-gradient-to-br from-[#07152E] via-[#122B56] to-slate-900 flex items-center justify-center">
-                <span className="font-display text-lg font-semibold text-blue-100">
-                  Pavilion Match Center
-                </span>
-              </div>
-            )}
-            <div className="absolute inset-0 bg-gradient-to-t from-[#051024]/90 via-[#0A1D3D]/45 to-transparent" />
-            <div className="absolute bottom-0 left-0 right-0 p-6 text-white">
-              <p className="text-xs font-medium text-blue-200">
-                Ball-by-ball console
-              </p>
-              <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-balance">
-                Score every delivery with live scorecard precision
-              </h1>
-            </div>
-          </div>
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-10 pb-24 md:pb-12 space-y-6">
+      {/* Page Header */}
+      <div>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0A1D3D] dark:text-white">
+          Start a New Match
+        </h1>
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+          Configure competing teams, overs limit, coin toss, and opening players to launch the live scoring console.
+        </p>
+      </div>
 
-          <div className="p-6 flex-1 flex flex-col justify-between gap-6">
-            <div className="space-y-4">
-              <h2 className="font-display text-base font-semibold text-[#0A1D3D] dark:text-white">
-                Built for the boundary and the pavilion
-              </h2>
-              <div className="space-y-3 text-sm text-slate-600 dark:text-slate-300">
-                <div className="pb-3 border-b border-slate-100 dark:border-slate-800">
-                  <p className="font-medium text-slate-900 dark:text-white">
-                    Live Score &amp; Scorecard Tabs
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Switch seamlessly between rapid ball-by-ball input and full batting, bowling, and fall-of-wickets tables.
-                  </p>
-                </div>
-                <div className="pb-3 border-b border-slate-100 dark:border-slate-800">
-                  <p className="font-medium text-slate-900 dark:text-white">
-                    Full Undo &amp; Extras Rules
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Automatic strike rotation, maiden over tracking, wides, no-balls, byes, leg-byes, and instant ball undo.
-                  </p>
-                </div>
-                <div>
-                  <p className="font-medium text-slate-900 dark:text-white">
-                    Cloud Match History
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Sign in to automatically archive completed matches and resume in-progress games anytime.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {!user && (
-              <div className="p-4 bg-blue-50/50 dark:bg-[#081022] border border-slate-200 dark:border-slate-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold text-[#0A1D3D] dark:text-white">
-                    Save scores to your history
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Log in or sign up before scoring to sync across devices.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onOpenAuth('login')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0A1D3D] hover:bg-[#143366] dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs font-medium rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    <LogIn className="w-3.5 h-3.5" />
-                    <span>Log in</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenAuth('signup')}
-                    className="px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-blue-50 hover:border-blue-800 dark:hover:bg-slate-800 text-[#0A1D3D] dark:text-slate-100 text-xs font-medium rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    Sign up
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Right 4-Tab Match Configuration Form */}
-        <form
-          onSubmit={handleSubmit}
-          noValidate
-          className="lg:col-span-7 bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6"
-        >
+      {/* 4-Tab Match Configuration Form */}
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6 shadow-sm"
+      >
           <div className="space-y-6">
             <div className="space-y-4 pb-4 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center justify-between gap-3">
@@ -717,10 +638,8 @@ export function NewMatchSetup({
                   <ArrowRight className="w-4 h-4" />
                 </button>
               )}
-            </div>
           </div>
         </form>
-      </div>
     </div>
   );
 }
