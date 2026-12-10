@@ -59,7 +59,7 @@ export function MatchCardList({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   return (
-    <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-200 dark:divide-slate-800 overflow-hidden shadow-sm">
+    <div className="bg-white dark:bg-[#0A1735] border border-blue-200/80 dark:border-blue-900/50 rounded-2xl divide-y divide-blue-50 dark:divide-blue-950/70 overflow-hidden shadow-xs">
       {matches.map((m) => {
         const dateStr = new Date(m.updatedAtMs || m.createdAtMs).toLocaleDateString(
           undefined,
@@ -80,11 +80,11 @@ export function MatchCardList({
             onClick={clickableCards ? () => onOpenMatch(m, defaultTab) : undefined}
             className={`p-3.5 sm:p-6 flex flex-col gap-2.5 sm:gap-3 transition-colors ${
               isCurrentActive
-                ? 'bg-blue-50/50 dark:bg-blue-950/25'
+                ? 'bg-blue-50/70 dark:bg-blue-950/50 ring-1 ring-inset ring-blue-300 dark:ring-blue-700/60'
                 : ''
             } ${
               clickableCards
-                ? 'cursor-pointer hover:bg-slate-50/75 dark:hover:bg-[#0E1B38]'
+                ? 'cursor-pointer hover:bg-blue-50/40 dark:hover:bg-[#0E2048]'
                 : ''
             }`}
           >
@@ -101,7 +101,7 @@ export function MatchCardList({
                 {m.status === 'in_progress' && (
                   <>
                     <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
-                    <span className="inline-flex items-center px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-semibold rounded-md border shrink-0 whitespace-nowrap bg-lime-50 text-lime-800 border-lime-300 dark:bg-lime-950/50 dark:text-lime-300 dark:border-lime-700/70">
+                    <span className="inline-flex items-center px-2 py-0.5 text-[10px] sm:text-[11px] font-bold rounded-md shrink-0 whitespace-nowrap bg-emerald-500 text-white shadow-[0_0_10px_rgba(16,185,129,0.5)] border border-emerald-300">
                       Live
                     </span>
                   </>
@@ -109,7 +109,7 @@ export function MatchCardList({
                 {isCurrentActive && (
                   <>
                     <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
-                    <span className="font-semibold text-blue-700 dark:text-blue-300 shrink-0">
+                    <span className="inline-flex items-center px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-semibold rounded-md border shrink-0 whitespace-nowrap bg-blue-600 text-white border-blue-500">
                       Active
                     </span>
                   </>
@@ -125,7 +125,7 @@ export function MatchCardList({
                     e.stopPropagation();
                     onShareMatch(m);
                   }}
-                  className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors shrink-0 focus:outline-none"
+                  className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-slate-700 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400 transition-colors shrink-0 focus:outline-none"
                 >
                   <Share2 className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
                 </button>
@@ -243,7 +243,7 @@ export function MatchCardList({
                   onClick={() => onOpenMatch(m, 'scorecard')}
                   className={`${
                     confirmDeleteId === m.id ? 'hidden sm:inline-flex' : 'inline-flex'
-                  } items-center justify-center min-w-0 min-h-[28px] sm:min-h-[30px] px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-blue-200 hover:text-[#0A1D3D] dark:hover:bg-blue-900/50 dark:hover:text-white text-slate-800 dark:text-slate-100 text-[11px] font-medium rounded-lg transition-colors whitespace-nowrap truncate`}
+                  } items-center justify-center min-w-0 min-h-[28px] sm:min-h-[30px] px-2.5 py-1 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 hover:text-blue-950 dark:hover:bg-blue-900/60 dark:hover:text-white text-blue-800 dark:text-blue-200 border border-blue-200/80 dark:border-blue-800/80 text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap truncate`}
                 >
                   <span className="truncate">View Scorecard</span>
                 </button>

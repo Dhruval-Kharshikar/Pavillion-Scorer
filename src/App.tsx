@@ -9,6 +9,7 @@ import { LiveScoreTab } from './components/LiveScoreTab';
 import { MatchCardList } from './components/MatchCardList';
 import { MatchCompletedModal } from './components/MatchCompletedModal';
 import { MatchHistoryView } from './components/MatchHistoryView';
+import { MatchInsightsTab } from './components/MatchInsightsTab';
 import { MatchSummaryTab } from './components/MatchSummaryTab';
 import { NewMatchSetup } from './components/NewMatchSetup';
 import { RivalriesView } from './components/RivalriesView';
@@ -50,7 +51,7 @@ import {
 
 type ScoringTab = 'live' | 'scorecard';
 type SpectatorTab = 'live' | 'scorecard';
-type ArchivedTab = 'summary' | 'scorecard';
+type ArchivedTab = 'summary' | 'scorecard' | 'insights';
 type ThemeMode = 'light' | 'dark';
 
 const LOCAL_MATCH_STORAGE_KEY = 'pavilion_scorer_guest_match_v1';
@@ -95,6 +96,7 @@ const SPECTATOR_TAB_ORDER: Record<SpectatorTab, number> = {
 const ARCHIVED_TAB_ORDER: Record<ArchivedTab, number> = {
   summary: 0,
   scorecard: 1,
+  insights: 2,
 };
 
 export default function App() {
@@ -171,12 +173,34 @@ export default function App() {
   const [archivedTabDirection, setArchivedTabDirection] = useState<1 | -1>(1);
   const [sectionHistory, setSectionHistory] = useState<AppSection[]>([]);
 
-  const scrollToTop = useCallback(() => {
+  const scrollPositionsRef = useRef<Partial<Record<AppSection, number>>>({});
+  const archivedReturnRef = useRef<{ section: AppSection; scrollY: number } | null>(null);
+  const pendingScrollTargetRef = useRef<number | null>(null);
+  const prevSectionForScrollRef = useRef<AppSection>(activeSection);
+
+  const applyScrollPosition = useCallback((targetY: number) => {
     if (typeof window === 'undefined') return;
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
+    window.scrollTo({ top: targetY, left: 0, behavior: 'auto' });
+    document.documentElement.scrollTop = targetY;
+    document.body.scrollTop = targetY;
   }, []);
+
+  const scrollToTop = useCallback(() => {
+    applyScrollPosition(0);
+  }, [applyScrollPosition]);
+
+  const flushPendingScroll = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const target = pendingScrollTargetRef.current ?? 0;
+    applyScrollPosition(target);
+    window.requestAnimationFrame(() => {
+      applyScrollPosition(target);
+      window.requestAnimationFrame(() => {
+        applyScrollPosition(target);
+        pendingScrollTargetRef.current = null;
+      });
+    });
+  }, [applyScrollPosition]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -187,12 +211,21 @@ export default function App() {
   }, [scrollToTop]);
 
   useEffect(() => {
-    scrollToTop();
-    const rafId = window.requestAnimationFrame(() => {
-      scrollToTop();
-    });
-    return () => window.cancelAnimationFrame(rafId);
-  }, [activeSection, viewingArchivedMatch?.id, spectatorMatchId, comparisonRivalryId, scrollToTop]);
+    const sectionChanged = prevSectionForScrollRef.current !== activeSection;
+    prevSectionForScrollRef.current = activeSection;
+
+    if (!sectionChanged) {
+      flushPendingScroll();
+      return;
+    }
+
+    const fallbackId = window.setTimeout(() => {
+      if (pendingScrollTargetRef.current !== null) {
+        flushPendingScroll();
+      }
+    }, 280);
+    return () => window.clearTimeout(fallbackId);
+  }, [activeSection, viewingArchivedMatch?.id, spectatorMatchId, comparisonRivalryId, flushPendingScroll]);
 
   const navigateSection = useCallback(
     (
@@ -201,8 +234,18 @@ export default function App() {
         preserveArchivedMatch?: boolean;
         isBack?: boolean;
         resetHistoryToHome?: boolean;
+        restoreScrollY?: number;
       }
     ) => {
+      if (typeof window !== 'undefined' && !options?.isBack && next !== activeSection) {
+        scrollPositionsRef.current[activeSection] = window.scrollY;
+      }
+      if (options?.isBack) {
+        pendingScrollTargetRef.current =
+          options.restoreScrollY ?? scrollPositionsRef.current[next] ?? 0;
+      } else if (next !== activeSection) {
+        pendingScrollTargetRef.current = 0;
+      }
       if (next === 'history' && !options?.preserveArchivedMatch) {
         setViewingArchivedMatch(null);
       }
@@ -212,7 +255,9 @@ export default function App() {
           window.history.pushState({}, '', window.location.pathname);
         }
       }
-      scrollToTop();
+      if (!options?.isBack && next === activeSection) {
+        scrollToTop();
+      }
       if (next === 'home') {
         setSectionHistory([]);
       } else if (options?.resetHistoryToHome) {
@@ -231,12 +276,15 @@ export default function App() {
 
   const handleOpenRivalryComparison = useCallback(
     (rivalry: Rivalry) => {
+      if (typeof window !== 'undefined') {
+        scrollPositionsRef.current[activeSection] = window.scrollY;
+      }
+      pendingScrollTargetRef.current = 0;
       setComparisonRivalryId(rivalry.id);
       if (typeof window !== 'undefined') {
         const nextUrl = `${window.location.pathname}?rivalry=${encodeURIComponent(rivalry.id)}`;
         window.history.pushState({ rivalryId: rivalry.id }, '', nextUrl);
       }
-      scrollToTop();
       if (activeSection !== 'rivalry_comparison') {
         setSectionHistory((prev) =>
           prev[prev.length - 1] === activeSection ? prev : [...prev, activeSection]
@@ -245,7 +293,7 @@ export default function App() {
       setSectionDirection(1);
       setActiveSection('rivalry_comparison');
     },
-    [activeSection, scrollToTop]
+    [activeSection]
   );
 
   useEffect(() => {
@@ -307,17 +355,22 @@ export default function App() {
   );
 
   const enterSpectatorView = useCallback((matchId: string) => {
+    if (typeof window !== 'undefined') {
+      scrollPositionsRef.current[activeSection] = window.scrollY;
+    }
+    pendingScrollTargetRef.current = 0;
     const nextUrl = `${window.location.pathname}?live=${encodeURIComponent(matchId)}`;
     window.history.replaceState({}, '', nextUrl);
     setSpectatorTab('live');
     setSpectatorTabDirection(-1);
     setSpectatorMatchId(matchId);
-  }, []);
+  }, [activeSection]);
 
   const exitSpectatorView = useCallback(() => {
+    pendingScrollTargetRef.current = scrollPositionsRef.current[activeSection] ?? 0;
     window.history.replaceState({}, '', window.location.pathname);
     setSpectatorMatchId(null);
-  }, []);
+  }, [activeSection]);
 
   const handleGoBack = useCallback(() => {
     if (spectatorMatchId) {
@@ -325,8 +378,22 @@ export default function App() {
       return;
     }
     if (activeSection === 'history' && viewingArchivedMatch) {
+      const returnInfo = archivedReturnRef.current;
+      archivedReturnRef.current = null;
+      if (returnInfo && returnInfo.section !== 'history') {
+        setViewingArchivedMatch(null);
+        setSectionHistory((prev) =>
+          prev[prev.length - 1] === returnInfo.section ? prev.slice(0, -1) : prev
+        );
+        navigateSection(returnInfo.section, {
+          isBack: true,
+          restoreScrollY: returnInfo.scrollY,
+        });
+        return;
+      }
+      pendingScrollTargetRef.current =
+        returnInfo?.scrollY ?? scrollPositionsRef.current.history ?? 0;
       setViewingArchivedMatch(null);
-      scrollToTop();
       return;
     }
     if (sectionHistory.length > 0) {
@@ -347,7 +414,6 @@ export default function App() {
     viewingArchivedMatch,
     sectionHistory,
     navigateSection,
-    scrollToTop,
   ]);
 
   const [activeMatch, setActiveMatch] = useState<CricketMatch | null>(() => {
@@ -1255,9 +1321,17 @@ export default function App() {
     setSyncNotice(null);
     setCompletionModalOpen(false);
     if (match.status === 'completed') {
-      const mappedArchived: ArchivedTab = initialTab === 'scorecard' ? 'scorecard' : 'summary';
-      setArchivedTab(mappedArchived);
-      setArchivedTabDirection(mappedArchived === 'scorecard' ? 1 : -1);
+      const currentY = typeof window !== 'undefined' ? window.scrollY : 0;
+      archivedReturnRef.current = {
+        section: activeSection,
+        scrollY: currentY,
+      };
+      if (activeSection === 'history') {
+        scrollPositionsRef.current.history = currentY;
+      }
+      pendingScrollTargetRef.current = 0;
+      setArchivedTab('summary');
+      setArchivedTabDirection(-1);
       setViewingArchivedMatch(match);
       navigateSection('history', { preserveArchivedMatch: true });
       return;
@@ -1305,8 +1379,10 @@ export default function App() {
     const completed = activeMatchRef.current;
     clearCompletedLiveMatch();
     if (completed) {
-      setArchivedTab('scorecard');
-      setArchivedTabDirection(1);
+      archivedReturnRef.current = { section: 'history', scrollY: 0 };
+      pendingScrollTargetRef.current = 0;
+      setArchivedTab('summary');
+      setArchivedTabDirection(-1);
       setViewingArchivedMatch(completed);
       navigateSection('history', { preserveArchivedMatch: true });
     } else {
@@ -1511,7 +1587,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[#F4F7FB] dark:bg-[#060C1A] text-slate-900 dark:text-slate-100 transition-colors duration-150 overflow-x-hidden">
+      <div className="min-h-screen bg-gradient-to-b from-[#EBF2FC] via-[#F0F5FD] to-[#EDF3FC] dark:from-[#050B17] dark:via-[#071126] dark:to-[#0A1733] text-slate-900 dark:text-slate-100 transition-colors duration-150 overflow-x-hidden">
         <TopNav
           activeSection={activeSection}
           user={user}
@@ -1557,7 +1633,7 @@ export default function App() {
             </div>
           )}
 
-          <AnimatePresence mode="wait" initial={false} onExitComplete={scrollToTop}>
+          <AnimatePresence mode="wait" initial={false} onExitComplete={flushPendingScroll}>
             {isSpectatorMode && (
               <motion.div
                 key="section-spectator"
@@ -1565,15 +1641,15 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -12 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-6 pb-10 space-y-5 sm:space-y-6"
+                className="w-full py-5 sm:py-6 pb-10 space-y-5 sm:space-y-6"
               >
                 {spectatorLoading && !spectatorMatch ? (
-                  <div className="space-y-4">
+                  <div className="max-w-7xl mx-auto px-3 sm:px-6 space-y-4">
                     <div className="h-36 bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 animate-pulse" />
                     <div className="h-64 bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 animate-pulse" />
                   </div>
                 ) : spectatorError || !spectatorMatch ? (
-                  <div className="max-w-xl mx-auto mt-2 space-y-4">
+                  <div className="max-w-xl mx-auto px-3 sm:px-6 mt-2 space-y-4">
                     <button
                       type="button"
                       onClick={handleGoBack}
@@ -1602,6 +1678,7 @@ export default function App() {
                   </div>
                 ) : (
                   <>
+                    <div className="max-w-7xl mx-auto px-3 sm:px-6">
                     <div className="border rounded-2xl overflow-hidden bg-white dark:bg-[#0A1D3D] border-slate-200 dark:border-[#163366] text-slate-900 dark:text-white shadow-sm transition-colors duration-200">
                       <div className="px-4 pt-4 pb-3.5 sm:px-6 sm:pt-5 sm:pb-4 space-y-3 sm:space-y-3.5">
                         <div className="flex items-center justify-between gap-2 -mt-1 -mx-1">
@@ -1642,9 +1719,13 @@ export default function App() {
                             )}
                             <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
                             <span className="shrink-0">
-                              {spectatorMatch.status === 'completed'
-                                ? 'Final'
-                                : 'Live'}
+                              {spectatorMatch.status === 'completed' ? (
+                                'Final'
+                              ) : (
+                                <span className="inline-flex items-center px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-500 text-white shadow-[0_0_10px_rgba(16,185,129,0.5)] border border-emerald-300">
+                                  Live
+                                </span>
+                              )}
                             </span>
                             <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
                             <span className="shrink-0">Read-Only</span>
@@ -1702,6 +1783,7 @@ export default function App() {
                         })}
                       </div>
                     </div>
+                    </div>
 
                     <AnimatePresence mode="wait" initial={false}>
                       {spectatorTab === 'live' && (
@@ -1711,6 +1793,7 @@ export default function App() {
                           animate={{ opacity: 1, x: 0 }}
                           exit={{ opacity: 0, x: -spectatorTabDirection * 24 }}
                           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                          className="max-w-7xl mx-auto px-3 sm:px-6"
                         >
                           <LiveScoreTab
                             match={spectatorMatch}
@@ -1727,6 +1810,7 @@ export default function App() {
                           animate={{ opacity: 1, x: 0 }}
                           exit={{ opacity: 0, x: -spectatorTabDirection * 24 }}
                           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                          className="w-full"
                         >
                           <ScorecardTab match={spectatorMatch} />
                         </motion.div>
@@ -1836,15 +1920,15 @@ export default function App() {
                 exit={{ opacity: 0, x: -sectionDirection * 28 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               >
-                {viewingArchivedMatch ? (
-                  <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-10 space-y-4 sm:space-y-6">
-                    <div className="border rounded-2xl overflow-hidden bg-white dark:bg-[#0A1D3D] border-slate-200 dark:border-[#163366] text-slate-900 dark:text-white shadow-sm">
-                      <div className="px-4 pt-4 pb-3.5 sm:px-6 sm:pt-5 sm:pb-4 space-y-3 sm:space-y-3.5">
+                {viewingArchivedMatch && (
+                  <div className="w-full">
+                    <div className="w-full border-b bg-white dark:bg-[#0A1D3D] border-slate-200 dark:border-[#163366] text-slate-900 dark:text-white shadow-sm">
+                      <div className="max-w-7xl mx-auto px-4 pt-3.5 pb-3.5 sm:px-6 sm:pt-4 sm:pb-4 space-y-3 sm:space-y-3.5">
                         <div className="flex items-center justify-between gap-2 -mt-1 -mx-1">
                           <button
                             type="button"
-                            aria-label="Back to Match History"
-                            title="Back to Match History"
+                            aria-label="Go back"
+                            title="Go back"
                             onClick={handleGoBack}
                             className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
                           >
@@ -1888,79 +1972,100 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div
-                        role="tablist"
-                        aria-label="Completed Match Views"
-                        className="flex items-center border-t border-slate-200 dark:border-[#163366] w-full"
-                      >
-                        {(
-                          [
-                            { id: 'summary', label: 'Match Summary' },
-                            { id: 'scorecard', label: 'Scorecard' },
-                          ] as const
-                        ).map((tab) => {
-                          const isActive = archivedTab === tab.id;
-                          return (
-                            <button
-                              key={tab.id}
-                              type="button"
-                              role="tab"
-                              aria-selected={isActive}
-                              onClick={() => switchArchivedTab(tab.id)}
-                              className={`relative flex-1 sm:flex-initial py-2.5 px-4 sm:px-6 text-xs font-semibold bg-transparent transition-colors whitespace-nowrap focus:outline-none ${
-                                isActive
-                                  ? 'text-blue-600 dark:text-blue-300'
-                                  : 'text-slate-500 hover:text-slate-800 dark:text-blue-100/70 dark:hover:text-white'
-                              }`}
-                            >
-                              <span>{tab.label}</span>
-                              {isActive && (
-                                <motion.span
-                                  layoutId="archived-tab-underline"
-                                  transition={{
-                                    type: 'spring',
-                                    stiffness: 460,
-                                    damping: 36,
-                                  }}
-                                  className="absolute bottom-0 left-0 right-0 h-[2px] bg-blue-600 dark:bg-blue-400"
-                                />
-                              )}
-                            </button>
-                          );
-                        })}
+                      <div className="border-t border-slate-200 dark:border-[#163366] w-full">
+                        <div
+                          role="tablist"
+                          aria-label="Completed Match Views"
+                          className="max-w-7xl mx-auto flex items-center w-full"
+                        >
+                          {(
+                            [
+                              { id: 'summary', label: 'Match Summary' },
+                              { id: 'scorecard', label: 'Scorecard' },
+                              { id: 'insights', label: 'Insights' },
+                            ] as const
+                          ).map((tab) => {
+                            const isActive = archivedTab === tab.id;
+                            return (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                role="tab"
+                                aria-selected={isActive}
+                                onClick={() => switchArchivedTab(tab.id)}
+                                className={`relative flex-1 sm:flex-initial py-2.5 px-2 sm:px-6 text-xs font-semibold bg-transparent transition-colors whitespace-nowrap focus:outline-none ${
+                                  isActive
+                                    ? 'text-blue-600 dark:text-blue-300'
+                                    : 'text-slate-500 hover:text-slate-800 dark:text-blue-100/70 dark:hover:text-white'
+                                }`}
+                              >
+                                <span>{tab.label}</span>
+                                {isActive && (
+                                  <motion.span
+                                    layoutId="archived-tab-underline"
+                                    transition={{
+                                      type: 'spring',
+                                      stiffness: 460,
+                                      damping: 36,
+                                    }}
+                                    className="absolute bottom-0 left-0 right-0 h-[2px] bg-blue-600 dark:bg-blue-400"
+                                  />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
 
-                    <AnimatePresence mode="wait" initial={false}>
-                      {archivedTab === 'summary' && (
-                        <motion.div
-                          key="archived-summary"
-                          initial={{ opacity: 0, x: archivedTabDirection * 24 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          exit={{ opacity: 0, x: -archivedTabDirection * 24 }}
-                          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                        >
-                          <MatchSummaryTab
-                            match={viewingArchivedMatch}
-                            onViewScorecard={() => switchArchivedTab('scorecard')}
-                          />
-                        </motion.div>
-                      )}
+                    <div className="w-full pt-4 sm:pt-6 pb-10">
+                      <AnimatePresence mode="wait" initial={false}>
+                        {archivedTab === 'summary' && (
+                          <motion.div
+                            key="archived-summary"
+                            initial={{ opacity: 0, x: archivedTabDirection * 24 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: -archivedTabDirection * 24 }}
+                            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                            className="max-w-7xl mx-auto px-3 sm:px-6"
+                          >
+                            <MatchSummaryTab
+                              match={viewingArchivedMatch}
+                              onViewScorecard={() => switchArchivedTab('scorecard')}
+                            />
+                          </motion.div>
+                        )}
 
-                      {archivedTab === 'scorecard' && (
-                        <motion.div
-                          key="archived-scorecard"
-                          initial={{ opacity: 0, x: archivedTabDirection * 24 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          exit={{ opacity: 0, x: -archivedTabDirection * 24 }}
-                          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                        >
-                          <ScorecardTab key={viewingArchivedMatch.id} match={viewingArchivedMatch} />
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                        {archivedTab === 'scorecard' && (
+                          <motion.div
+                            key="archived-scorecard"
+                            initial={{ opacity: 0, x: archivedTabDirection * 24 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: -archivedTabDirection * 24 }}
+                            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                            className="w-full"
+                          >
+                            <ScorecardTab key={viewingArchivedMatch.id} match={viewingArchivedMatch} />
+                          </motion.div>
+                        )}
+
+                        {archivedTab === 'insights' && (
+                          <motion.div
+                            key="archived-insights"
+                            initial={{ opacity: 0, x: archivedTabDirection * 24 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: -archivedTabDirection * 24 }}
+                            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                            className="w-full"
+                          >
+                            <MatchInsightsTab key={viewingArchivedMatch.id} match={viewingArchivedMatch} />
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
                   </div>
-                ) : (
+                )}
+                <div className={viewingArchivedMatch ? 'hidden' : ''}>
                   <MatchHistoryView
                     user={user}
                     matches={matchesHistory}
@@ -1976,7 +2081,7 @@ export default function App() {
                     onOpenAuth={handleOpenAuth}
                     onBack={handleGoBack}
                   />
-                )}
+                </div>
               </motion.div>
             )}
 
@@ -2083,9 +2188,10 @@ export default function App() {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -sectionDirection * 28 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-10 space-y-4 sm:space-y-6"
+                className="w-full py-4 sm:py-6 pb-10 space-y-4 sm:space-y-6"
               >
                 {/* Match Context Header — aligned with Completed Match header UI */}
+                <div className="max-w-7xl mx-auto px-3 sm:px-6">
                 <div className="border rounded-2xl overflow-hidden bg-white dark:bg-[#0A1D3D] border-slate-200 dark:border-[#163366] text-slate-900 dark:text-white shadow-sm transition-colors duration-200">
                   <div className="px-4 pt-4 pb-3.5 sm:px-6 sm:pt-5 sm:pb-4 space-y-3 sm:space-y-3.5">
                     <div className="flex items-center justify-between gap-2 -mt-1 -mx-1">
@@ -2139,9 +2245,13 @@ export default function App() {
                           )}
                           <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
                           <span className="shrink-0">
-                            {activeLiveMatch.status === 'completed'
-                              ? 'Final'
-                              : 'Scoring Live'}
+                            {activeLiveMatch.status === 'completed' ? (
+                              'Final'
+                            ) : (
+                              <span className="inline-flex items-center px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-500 text-white shadow-[0_0_10px_rgba(16,185,129,0.5)] border border-emerald-300">
+                                Live
+                              </span>
+                            )}
                           </span>
                         </div>
                         <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#0A1D3D] dark:text-white truncate">
@@ -2265,6 +2375,7 @@ export default function App() {
                     })}
                   </div>
                 </div>
+                </div>
 
                 {/* Active Tab Panel with Sliding Content Transition */}
                 <AnimatePresence mode="wait" initial={false}>
@@ -2275,6 +2386,7 @@ export default function App() {
                       animate={{ opacity: 1, x: 0 }}
                       exit={{ opacity: 0, x: -tabDirection * 24 }}
                       transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                      className="max-w-7xl mx-auto px-3 sm:px-6"
                     >
                       <LiveScoreTab
                         match={activeLiveMatch}
@@ -2301,6 +2413,7 @@ export default function App() {
                       animate={{ opacity: 1, x: 0 }}
                       exit={{ opacity: 0, x: -tabDirection * 24 }}
                       transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                      className="w-full"
                     >
                       <ScorecardTab
                         match={activeLiveMatch}

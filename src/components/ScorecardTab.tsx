@@ -1,5 +1,5 @@
 import { useState, FormEvent } from 'react';
-import { Check, ChevronDown, ChevronUp, Pencil, X } from 'lucide-react';
+import { Check, Pencil, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CricketMatch, InningsData } from '../types/cricket';
 import {
@@ -7,7 +7,6 @@ import {
   calcRunRate,
   calcStrikeRate,
   formatOvers,
-  getOverSummaries,
 } from '../utils/scoringEngine';
 
 interface ScorecardTabProps {
@@ -20,15 +19,10 @@ interface ScorecardTabProps {
   ) => void;
 }
 
-const INITIAL_VISIBLE_OVERS = 4;
-const OVERS_PAGE_STEP = 20;
-
 export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
   const [selectedInnings, setSelectedInnings] = useState<1 | 2>(
     match.innings2 ? match.currentInnings : 1
   );
-
-  const [visibleOversLimit, setVisibleOversLimit] = useState(INITIAL_VISIBLE_OVERS);
 
   const [editingTarget, setEditingTarget] = useState<{
     role: 'batter' | 'bowler';
@@ -71,34 +65,34 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Innings Switcher with Sliding Active Pill (matches Live Score / Scorecard pill) */}
+    <div className="w-full space-y-4">
+      {/* Innings Switcher with Sliding Active Pill (left & right margin applied to toggle only) */}
       {match.innings2 && (
-        <div
-          role="tablist"
-          aria-label="Innings Scorecard Views"
-          className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-full sm:w-fit"
-        >
+        <div className="max-w-7xl mx-auto px-3 sm:px-6">
+          <div
+            role="tablist"
+            aria-label="Innings Scorecard Views"
+            className="w-full flex items-center gap-1 p-1 bg-blue-50/90 dark:bg-blue-950/70 border border-blue-200/70 dark:border-blue-900/50 rounded-xl"
+          >
           <button
             type="button"
             role="tab"
             aria-selected={selectedInnings === 1}
             onClick={() => {
               cancelEdit();
-              setVisibleOversLimit(INITIAL_VISIBLE_OVERS);
               setSelectedInnings(1);
             }}
-            className={`relative flex-1 sm:flex-initial min-w-0 min-h-[40px] px-3 sm:px-5 py-2 text-[11px] sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            className={`relative flex-1 min-w-0 min-h-[40px] px-3 sm:px-5 py-2 text-[11px] sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
               selectedInnings === 1
                 ? 'text-blue-700 dark:text-white'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:text-blue-900 dark:hover:text-white'
             }`}
           >
             {selectedInnings === 1 && (
               <motion.span
                 layoutId="innings-switch-pill"
                 transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                className="absolute inset-0 bg-white dark:bg-blue-700 rounded-lg shadow-sm border border-slate-200/80 dark:border-transparent"
+                className="absolute inset-0 bg-white dark:bg-blue-700 rounded-lg shadow-sm border border-blue-200/80 dark:border-transparent"
               />
             )}
             <span className="relative z-10 block truncate">
@@ -111,10 +105,9 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
             aria-selected={selectedInnings === 2}
             onClick={() => {
               cancelEdit();
-              setVisibleOversLimit(INITIAL_VISIBLE_OVERS);
               setSelectedInnings(2);
             }}
-            className={`relative flex-1 sm:flex-initial min-w-0 min-h-[40px] px-3 sm:px-5 py-2 text-[11px] sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+            className={`relative flex-1 min-w-0 min-h-[40px] px-3 sm:px-5 py-2 text-[11px] sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
               selectedInnings === 2
                 ? 'text-blue-700 dark:text-white'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -131,6 +124,7 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
               {match.innings2.battingTeam} | {match.innings2.runs}/{match.innings2.wickets}
             </span>
           </button>
+          </div>
         </div>
       )}
 
@@ -141,18 +135,18 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -slideDirection * 24 }}
           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          className="space-y-6"
+          className="space-y-0"
         >
           {/* Batting Scorecard Table */}
-          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-            <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white flex flex-wrap items-baseline justify-between gap-3">
+          <section className="w-full bg-white dark:bg-[#0A1735] border-t border-b-0 border-x-0 border-blue-200/80 dark:border-blue-900/50 rounded-none overflow-hidden shadow-xs">
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-sky-200/80 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white flex flex-wrap items-baseline justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
                   {innings.battingTeam} Batting
                 </h3>
-                <p className="text-[11px] sm:text-xs text-slate-500 dark:text-blue-200 mt-0.5">
+                <p className="text-[11px] sm:text-xs text-slate-600 dark:text-sky-100 mt-0.5">
                   {selectedInnings === 1 ? '1st Innings' : '2nd Innings'}
-                  <span aria-hidden="true" className="text-slate-400 dark:text-slate-500"> | </span>
+                  <span aria-hidden="true" className="text-slate-400 dark:text-sky-200"> | </span>
                   <span>
                     {formatOvers(innings.legalBalls)} / {match.oversLimit} overs
                   </span>
@@ -294,8 +288,12 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
           </section>
 
           {/* Bowling Scorecard Table — NB and WD columns removed */}
-          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-            <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
+          <section
+            className={`w-full bg-white dark:bg-[#0A1735] border-t border-x-0 ${
+              innings.fallOfWickets.length > 0 ? 'border-b-0' : 'border-b'
+            } border-blue-200/80 dark:border-blue-900/50 rounded-none overflow-hidden shadow-xs`}
+          >
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-sky-200/80 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white">
               <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
                 {innings.bowlingTeam} Bowling
               </h3>
@@ -396,8 +394,8 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
 
           {/* Fall of Wickets Table */}
           {innings.fallOfWickets.length > 0 && (
-            <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-              <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
+            <section className="w-full bg-white dark:bg-[#0A1735] border-y border-x-0 border-blue-200/80 dark:border-blue-900/50 rounded-none overflow-hidden shadow-xs">
+              <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-sky-200/80 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white">
                 <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
                   Fall of Wickets
                 </h3>
@@ -429,138 +427,6 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
             </section>
           )}
 
-          {/* Over-by-Over Log Section */}
-          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-            <div className="px-5 py-3.5 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between">
-              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                Over-by-Over Log
-              </h3>
-              <span className="text-xs font-mono text-slate-500 dark:text-blue-100 tabular-nums">
-                {getOverSummaries(innings.balls).length} {getOverSummaries(innings.balls).length === 1 ? 'over' : 'overs'}
-              </span>
-            </div>
-
-            <div className="relative px-5 sm:px-6">
-              {(() => {
-                const overSummaries = getOverSummaries(innings.balls);
-                if (overSummaries.length === 0) {
-                  return (
-                    <p className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                      Deliveries will appear here as each over is bowled.
-                    </p>
-                  );
-                }
-
-                const visibleOvers = overSummaries.slice(0, visibleOversLimit);
-                const hasMoreOvers = overSummaries.length > visibleOversLimit;
-                const nextLimit =
-                  visibleOversLimit < OVERS_PAGE_STEP
-                    ? OVERS_PAGE_STEP
-                    : visibleOversLimit + OVERS_PAGE_STEP;
-                const isExpanded = visibleOversLimit > INITIAL_VISIBLE_OVERS;
-
-                return (
-                  <>
-                    <div className="divide-y divide-slate-100 dark:divide-slate-800 py-2">
-                      {visibleOvers.map((ov) => (
-                        <div key={ov.overNumber} className="py-3.5 space-y-2">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-semibold text-[#0A1D3D] dark:text-white">
-                              Over {ov.overNumber + 1}
-                            </span>
-                            <span className="font-mono text-slate-600 dark:text-slate-300 tabular-nums">
-                              {ov.runs} {ov.runs === 1 ? 'run' : 'runs'}
-                              {ov.wickets > 0 ? ` | ${ov.wickets} wkt` : ''}
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {ov.balls.map((ball) => (
-                              <span
-                                key={ball.id}
-                                className={`inline-flex items-center justify-center min-w-[28px] h-7 px-1.5 rounded-md font-mono text-xs font-medium tabular-nums ${
-                                  ball.isWicket
-                                    ? 'bg-red-700 text-white'
-                                    : ball.batsmanRuns === 4 || ball.batsmanRuns === 6
-                                      ? 'bg-blue-600 dark:bg-blue-700 text-white'
-                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
-                                }`}
-                              >
-                                {ball.label}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    {(hasMoreOvers || isExpanded) && (
-                      <div className="relative -mx-5 sm:-mx-6 px-5 sm:px-6 pt-3 pb-3.5 border-t border-slate-100 dark:border-slate-800 bg-gradient-to-b from-slate-50/70 to-white dark:from-slate-900/40 dark:to-[#0B152C] flex items-center justify-center gap-2.5 flex-wrap">
-                        {hasMoreOvers && (
-                          <button
-                            type="button"
-                            onClick={() => setVisibleOversLimit(nextLimit)}
-                            className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/90 border border-blue-200/80 dark:border-blue-800/80 text-xs font-semibold text-blue-700 dark:text-blue-200 hover:bg-blue-100 dark:hover:bg-blue-900/80 transition-colors"
-                          >
-                            <span>
-                              Scroll for earlier overs (up to{' '}
-                              {Math.min(overSummaries.length, nextLimit)} of{' '}
-                              {overSummaries.length})
-                            </span>
-                            <ChevronDown className="w-3.5 h-3.5 group-hover:translate-y-0.5 transition-transform" />
-                          </button>
-                        )}
-                        {isExpanded && (
-                          <button
-                            type="button"
-                            onClick={() => setVisibleOversLimit(INITIAL_VISIBLE_OVERS)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#0A1D3D] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                          >
-                            <span>Show fewer</span>
-                            <ChevronUp className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </>
-                );
-              })()}
-            </div>
-          </section>
-
-          {/* Extras Breakdown */}
-          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-            <div className="px-5 py-3.5 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
-              <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                Innings Extras &amp; Summary
-              </h3>
-            </div>
-            <div className="p-5 sm:px-6 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800">
-                <span className="text-slate-500 dark:text-slate-400">Wides</span>
-                <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
-                  {innings.extras.wides}
-                </span>
-              </div>
-              <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800">
-                <span className="text-slate-500 dark:text-slate-400">No Balls</span>
-                <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
-                  {innings.extras.noBalls}
-                </span>
-              </div>
-              <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800">
-                <span className="text-slate-500 dark:text-slate-400">Byes</span>
-                <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
-                  {innings.extras.byes}
-                </span>
-              </div>
-              <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800">
-                <span className="text-slate-500 dark:text-slate-400">Leg Byes</span>
-                <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
-                  {innings.extras.legByes}
-                </span>
-              </div>
-            </div>
-          </section>
         </motion.div>
       </AnimatePresence>
     </div>

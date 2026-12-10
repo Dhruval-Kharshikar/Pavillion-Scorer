@@ -174,10 +174,10 @@ export function RivalryComparisonView({
       </div>
 
       {/* Leading Run Scorers Table */}
-      <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-        <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between gap-2">
+      <section className="bg-white dark:bg-[#0A1735] border border-blue-200/80 dark:border-blue-900/50 rounded-2xl overflow-hidden shadow-xs">
+        <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-blue-50/80 dark:bg-[#0C1E42] border-b border-blue-100 dark:border-blue-900/50 text-slate-900 dark:text-white flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Trophy className="w-4 h-4 text-amber-500 dark:text-amber-300 shrink-0" />
+            <Trophy className="w-4 h-4 text-blue-600 dark:text-sky-300 shrink-0" />
             <h2 className="font-display text-xs sm:text-base font-bold text-slate-900 dark:text-white truncate">
               Leading Run Scorers
             </h2>
@@ -289,8 +289,8 @@ export function RivalryComparisonView({
       </section>
 
       {/* Leading Wicket Takers Table */}
-      <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-        <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between gap-2">
+      <section className="bg-white dark:bg-[#0A1735] border border-blue-200/80 dark:border-blue-900/50 rounded-2xl overflow-hidden shadow-xs">
+        <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-blue-50/80 dark:bg-[#0C1E42] border-b border-blue-100 dark:border-blue-900/50 text-slate-900 dark:text-white flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <BarChart3 className="w-4 h-4 text-blue-600 dark:text-sky-300 shrink-0" />
             <h2 className="font-display text-xs sm:text-base font-bold text-slate-900 dark:text-white truncate">

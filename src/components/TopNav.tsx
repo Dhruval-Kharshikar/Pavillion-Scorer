@@ -141,22 +141,27 @@ export function TopNav({
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#070E20]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors duration-150">
+      <header className="sticky top-0 z-45 bg-blue-600 dark:bg-blue-700 backdrop-blur-md border-b border-blue-500/50 dark:border-blue-600/60 shadow-md transition-colors duration-150">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 min-[769px]:h-16 flex items-center justify-between gap-3 min-[769px]:gap-6">
           {/* Left: Brand Logo / Wordmark */}
           <button
             type="button"
             onClick={handleBrandClick}
-            className="font-display text-base sm:text-xl font-bold tracking-tight text-[#0A1D3D] dark:text-white hover:text-[#1A3F7A] dark:hover:text-blue-300 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 rounded"
+            className="inline-flex items-center gap-2.5 font-display text-base sm:text-xl font-bold tracking-tight text-white hover:text-blue-100 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white rounded"
           >
-            Pavilion Scorer
+            <img
+              src="/favicon.svg"
+              alt="Pavilion Scorer Logo"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl shadow-sm border border-white/30 shrink-0 object-contain"
+            />
+            <span>Pavilion Scorer</span>
           </button>
 
           {/* Center (Desktop > 768px): Horizontal 4-link Navigation */}
           {!isSpectatorMode && (
             <nav
               aria-label="Primary Navigation"
-              className="hidden min-[769px]:flex items-center gap-1.5 lg:gap-2 text-sm font-medium"
+              className="hidden min-[769px]:flex items-center gap-1 lg:gap-2 text-sm font-medium relative h-full"
             >
               {NAV_ITEMS.map((item) => {
                 const isActive =
@@ -169,21 +174,21 @@ export function TopNav({
                     type="button"
                     aria-current={isActive ? 'page' : undefined}
                     onClick={() => onNavigate(item.id)}
-                    className={`relative inline-flex items-center gap-1.5 px-3 lg:px-3.5 py-2 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
+                    className={`relative inline-flex items-center gap-1.5 px-3.5 lg:px-4 py-2 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
                       isActive
-                        ? 'text-[#0A1D3D] dark:text-white font-semibold'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-[#0A1D3D] dark:hover:text-blue-200 hover:bg-blue-50/70 dark:hover:bg-blue-950/60'
+                        ? 'text-white font-bold'
+                        : 'text-white/80 hover:text-white'
                     }`}
                   >
+                    <Icon className="relative z-10 w-4 h-4 shrink-0 text-white" />
+                    <span className="relative z-10 text-white">{item.label}</span>
                     {isActive && (
-                      <motion.span
-                        layoutId="desktop-nav-pill"
-                        transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                        className="absolute inset-0 bg-blue-50 dark:bg-blue-950/80 border-b-2 border-blue-600 dark:border-blue-400 rounded-lg"
+                      <motion.div
+                        layoutId="desktop-nav-underline"
+                        transition={{ type: 'spring', stiffness: 450, damping: 35 }}
+                        className="absolute bottom-0 left-2 right-2 h-1 bg-white rounded-full"
                       />
                     )}
-                    <Icon className="relative z-10 w-4 h-4 shrink-0" />
-                    <span className="relative z-10">{item.label}</span>
                   </button>
                 );
               })}
@@ -239,9 +244,9 @@ export function TopNav({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 rounded-xl transition-colors whitespace-nowrap shrink-0 min-h-[40px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 dark:bg-amber-400 dark:hover:bg-amber-300 rounded-xl shadow-md transition-colors whitespace-nowrap shrink-0 min-h-[40px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
-                <LogIn className="w-4 h-4 shrink-0" />
+                <LogIn className="w-4 h-4 shrink-0 text-slate-950" />
                 <span>Sign in</span>
               </button>
             )}

@@ -86,10 +86,10 @@ export function MatchSummaryTab({
             </div>
           </div>
 
-          {/* Innings 2 Panel (Green TV card style in Light & Dark modes) */}
+          {/* Innings 2 Panel (Orange TV card style in Light & Dark modes) */}
           {inn2 && top2 && (
-            <div className="rounded-xl overflow-hidden shadow-sm border border-emerald-300 dark:border-emerald-500/30">
-              <div className="bg-gradient-to-r from-emerald-700 via-emerald-600 to-emerald-800 px-3.5 py-2 sm:px-5 sm:py-2.5 text-white flex items-center justify-between gap-2">
+            <div className="rounded-xl overflow-hidden shadow-sm border border-orange-300 dark:border-orange-500/30">
+              <div className="bg-gradient-to-r from-orange-700 via-orange-600 to-orange-700 px-3.5 py-2 sm:px-5 sm:py-2.5 text-white flex items-center justify-between gap-2">
                 <span className="font-display text-sm sm:text-base font-extrabold tracking-wider uppercase truncate">
                   {inn2.battingTeam}
                 </span>
@@ -97,18 +97,18 @@ export function MatchSummaryTab({
                   {formatOvers(inn2.legalBalls)} Ov <span className="mx-1 opacity-60">|</span> {inn2.runs}-{inn2.wickets}
                 </div>
               </div>
-              <div className="bg-white dark:bg-gradient-to-b dark:from-emerald-950/90 dark:to-slate-900/90 grid grid-cols-2 divide-x-2 divide-slate-300 dark:divide-slate-400/70 text-slate-900 dark:text-white font-mono text-[10px] sm:text-xs">
+              <div className="bg-white dark:bg-gradient-to-b dark:from-orange-950/90 dark:to-slate-900/90 grid grid-cols-2 divide-x-2 divide-slate-300 dark:divide-slate-400/70 text-slate-900 dark:text-white font-mono text-[10px] sm:text-xs">
                 {/* Batters Column */}
                 <div className="p-2.5 sm:p-4 divide-y divide-slate-200/80 dark:divide-white/15 min-w-0">
                   {top2.sortedBatters.map((b) => (
                     <div key={b.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5 sm:gap-3 py-1.5 sm:py-2 items-center">
-                      <span className="font-display font-semibold uppercase tracking-wide min-w-0 inline-flex items-baseline text-emerald-950 dark:text-white">
+                      <span className="font-display font-semibold uppercase tracking-wide min-w-0 inline-flex items-baseline text-orange-950 dark:text-white">
                         <span className="truncate">{b.name}</span>
                         {!b.isOut && <span className="shrink-0">*</span>}
                       </span>
                       <div className="flex items-center justify-end gap-1.5 sm:gap-3 tabular-nums font-semibold shrink-0">
                         <span className="text-slate-900 dark:text-white text-right">{b.runs}</span>
-                        <span className="text-slate-500 dark:text-emerald-200/80 font-normal text-[9.5px] sm:text-[11px] min-w-[1.25rem] sm:min-w-[1.75rem] text-right">{b.balls}</span>
+                        <span className="text-slate-500 dark:text-orange-200/80 font-normal text-[9.5px] sm:text-[11px] min-w-[1.25rem] sm:min-w-[1.75rem] text-right">{b.balls}</span>
                       </div>
                     </div>
                   ))}
@@ -118,12 +118,12 @@ export function MatchSummaryTab({
                 <div className="p-2.5 sm:p-4 divide-y divide-slate-200/80 dark:divide-white/15 min-w-0">
                   {top2.sortedBowlers.map((bowler) => (
                     <div key={bowler.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5 sm:gap-3 py-1.5 sm:py-2 items-center">
-                      <span className="font-display font-semibold uppercase tracking-wide truncate text-emerald-950 dark:text-white">
+                      <span className="font-display font-semibold uppercase tracking-wide truncate text-orange-950 dark:text-white">
                         {bowler.name}
                       </span>
                       <div className="flex items-center justify-end gap-1.5 sm:gap-3 tabular-nums font-semibold shrink-0">
                         <span className="text-slate-900 dark:text-white text-right whitespace-nowrap">{bowler.wickets}-{bowler.runs}</span>
-                        <span className="text-slate-500 dark:text-emerald-200/80 font-normal text-[9.5px] sm:text-[11px] min-w-[1.5rem] sm:min-w-[2rem] text-right">{formatOvers(bowler.legalBalls)}</span>
+                        <span className="text-slate-500 dark:text-orange-200/80 font-normal text-[9.5px] sm:text-[11px] min-w-[1.5rem] sm:min-w-[2rem] text-right">{formatOvers(bowler.legalBalls)}</span>
                       </div>
                     </div>
                   ))}

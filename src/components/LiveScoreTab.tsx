@@ -653,13 +653,13 @@ export function LiveScoreTab({
           >
             <section
               aria-label="Record Delivery Console"
-              className="w-full bg-white dark:bg-[#0B152C] border-t border-blue-900/25 dark:border-blue-800/80 shadow-[0_-8px_28px_rgba(6,12,26,0.16)] overflow-hidden"
+              className="w-full bg-white dark:bg-[#07132B] border-t-2 border-blue-600 dark:border-blue-500 shadow-[0_-8px_28px_rgba(10,29,61,0.18)] overflow-hidden"
             >
               {/* Console Header + Sliding Extras Bar */}
-              <div className="bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
+              <div className="bg-sky-100/80 dark:bg-sky-950/80 border-b border-sky-200 dark:border-blue-900/50 text-slate-900 dark:text-white">
                 <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 sm:py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                    <h3 className="text-xs font-semibold text-blue-900 dark:text-blue-100 whitespace-nowrap">
                       Record Delivery
                     </h3>
                     {innings.balls.length > 0 && (
@@ -873,8 +873,8 @@ export function LiveScoreTab({
                                 onClick={() => handleRunPress(run)}
                                 className={`h-10 sm:h-12 rounded-xl font-mono text-base sm:text-lg font-bold tabular-nums transition-colors active:scale-[0.97] disabled:opacity-40 ${
                                   isBoundary
-                                    ? 'bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white'
-                                    : 'bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 hover:text-blue-900 dark:hover:bg-blue-900/70 dark:hover:text-blue-100 text-slate-900 dark:text-white'
+                                    ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs shadow-blue-600/30'
+                                    : 'bg-blue-50/80 dark:bg-blue-950/60 hover:bg-blue-100 hover:text-blue-950 dark:hover:bg-blue-900/60 text-blue-950 dark:text-blue-100 border border-blue-200/80 dark:border-blue-900/50'
                                 }`}
                               >
                                 {run === 5 ? '+5' : run}
@@ -911,21 +911,21 @@ export function LiveScoreTab({
       >
         {/* Left Column (7 cols): Live Scoreboard & Crease Matchup */}
         <div className="lg:col-span-7 space-y-6">
-          {/* Main Scoreboard Strip */}
-          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-            <div className="p-4 sm:p-6 bg-blue-50/75 dark:bg-[#0A1D3D] text-slate-900 dark:text-white">
+          {/* Main Scoreboard Strip: Vibrant Cricket Pavilion Royal Blue */}
+          <section className="bg-gradient-to-br from-[#061536] via-[#0B255E] to-[#1D4ED8] border border-blue-400/25 rounded-2xl overflow-hidden shadow-md text-white">
+            <div className="p-4 sm:p-6 text-white">
               <div className="flex flex-wrap items-baseline justify-between gap-3 sm:gap-4">
                 <div className="min-w-0">
-                  <p className="text-[11px] sm:text-xs font-semibold text-blue-700 dark:text-blue-200 truncate">
+                  <p className="text-[11px] sm:text-xs font-semibold text-blue-200 tracking-wide truncate">
                     {match.currentInnings === 1 ? '1st Innings' : '2nd Innings'}
-                    <span aria-hidden="true" className="text-blue-400 dark:text-blue-400/70"> | </span>
-                    <span>{innings.battingTeam}</span>
+                    <span aria-hidden="true" className="text-blue-300/60"> | </span>
+                    <span className="text-white font-bold">{innings.battingTeam}</span>
                   </p>
                   <div className="mt-1 flex items-baseline gap-2 sm:gap-3">
-                    <span className="font-mono text-3xl sm:text-5xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
+                    <span className="font-mono text-3xl sm:text-5xl font-extrabold tracking-tight text-white tabular-nums">
                       {innings.runs}/{innings.wickets}
                     </span>
-                    <span className="font-mono text-xs sm:text-lg font-medium text-slate-600 dark:text-blue-200 tabular-nums">
+                    <span className="font-mono text-xs sm:text-lg font-medium text-blue-100/90 tabular-nums">
                       ({formatOvers(innings.legalBalls)} / {match.oversLimit} ov)
                     </span>
                   </div>
@@ -933,23 +933,23 @@ export function LiveScoreTab({
 
                 <div className="flex items-center gap-4 sm:gap-6 text-right">
                   <div>
-                    <p className="text-[10px] sm:text-xs text-slate-500 dark:text-blue-200/80">CRR</p>
-                    <p className="font-mono text-sm sm:text-base font-semibold text-slate-900 dark:text-white tabular-nums">
+                    <p className="text-[10px] sm:text-xs text-blue-200/80 font-medium">CRR</p>
+                    <p className="font-mono text-sm sm:text-base font-bold text-white tabular-nums">
                       {calcRunRate(innings.runs, innings.legalBalls)}
                     </p>
                   </div>
                   {target !== null && match.status !== 'completed' && (
                     <div>
-                      <p className="text-[10px] sm:text-xs text-slate-500 dark:text-blue-200/80">RRR</p>
-                      <p className="font-mono text-sm sm:text-base font-semibold text-blue-700 dark:text-sky-300 tabular-nums">
+                      <p className="text-[10px] sm:text-xs text-sky-200/90 font-medium">RRR</p>
+                      <p className="font-mono text-sm sm:text-base font-bold text-sky-300 tabular-nums">
                         {requiredRunRate}
                       </p>
                     </div>
                   )}
                   {target !== null && (
                     <div>
-                      <p className="text-[10px] sm:text-xs text-slate-500 dark:text-blue-200/80">Target</p>
-                      <p className="font-mono text-sm sm:text-base font-semibold text-slate-900 dark:text-white tabular-nums">
+                      <p className="text-[10px] sm:text-xs text-blue-200/80 font-medium">Target</p>
+                      <p className="font-mono text-sm sm:text-base font-bold text-white tabular-nums">
                         {target}
                       </p>
                     </div>
@@ -958,7 +958,7 @@ export function LiveScoreTab({
               </div>
 
               {chaseRequirementText && (
-                <p className="mt-3 pt-2.5 border-t border-blue-200/80 dark:border-white/15 text-xs sm:text-sm font-medium text-blue-800 dark:text-sky-200 tabular-nums">
+                <p className="mt-3 pt-2.5 border-t border-blue-400/30 text-xs sm:text-sm font-medium text-sky-200 tabular-nums">
                   {chaseRequirementText}
                 </p>
               )}
@@ -1164,7 +1164,7 @@ export function LiveScoreTab({
 
           {/* On-Crease Batters & Current Bowler Table */}
           <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm">
-            <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-slate-50 dark:bg-[#0D2144] rounded-t-2xl border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between gap-4">
+            <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-sky-100/70 dark:bg-sky-950/80 rounded-t-2xl border-b border-sky-200/80 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between gap-4">
               <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
                 Batters at Crease
               </h3>
@@ -1233,7 +1233,7 @@ export function LiveScoreTab({
             {/* Current Bowler Row */}
             <div
               ref={bowlerSectionRef}
-              className="px-4 sm:px-5 py-3 sm:py-3.5 bg-slate-50 dark:bg-[#0D2144] border-y border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between gap-2 sm:gap-4"
+              className="px-4 sm:px-5 py-3 sm:py-3.5 bg-sky-100/70 dark:bg-sky-950/80 border-y border-sky-200/80 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between gap-2 sm:gap-4"
             >
               <h3 className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                 Current Bowler
@@ -1395,15 +1395,16 @@ export function LiveScoreTab({
           {match.status !== 'completed' && (
             <section
               aria-label="Current Over Timeline"
-              className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl px-3.5 py-3 sm:px-5 sm:py-3.5 shadow-sm flex flex-col gap-2.5"
+              className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm"
             >
-              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                {justFinishedOver
-                  ? 'This Over'
-                  : `This Over (${currentOverNumber + 1})`}
-              </span>
-
-              <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 overflow-x-auto thin-scrollbar py-0.5 w-full">
+              <div className="px-3.5 py-2.5 sm:px-5 sm:py-3 bg-sky-100/70 dark:bg-sky-950/80 border-b border-sky-200/80 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                  {justFinishedOver
+                    ? 'This Over'
+                    : `This Over (${currentOverNumber + 1})`}
+                </span>
+              </div>
+              <div className="px-3.5 py-3 sm:px-5 sm:py-3.5 flex items-center flex-nowrap gap-1.5 sm:gap-2 overflow-x-auto thin-scrollbar w-full">
                 {displayOverBalls.length === 0 ? (
                   <span className="text-xs text-slate-400 dark:text-slate-500 whitespace-nowrap">
                     No deliveries bowled yet
@@ -1445,7 +1446,7 @@ export function LiveScoreTab({
         {/* Right Column (5 cols): Over-by-Over Feed & Innings Snapshot */}
         <aside className="lg:col-span-5 space-y-6">
           <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-            <div className="px-5 py-3.5 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between">
+            <div className="px-5 py-3.5 bg-sky-100/70 dark:bg-sky-950/80 border-b border-sky-200/80 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between">
               <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
                 Over-by-Over Log
               </h3>

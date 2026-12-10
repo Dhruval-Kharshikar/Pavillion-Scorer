@@ -177,10 +177,10 @@ export function MatchHistoryView({
       )}
 
       {/* Search and Filter Controls — Stacked on mobile, single-line row on tablet/desktop */}
-      <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-2.5 sm:p-4 shadow-sm">
+      <div className="bg-white dark:bg-[#0A1735] border border-blue-200/80 dark:border-blue-900/50 rounded-2xl p-2.5 sm:p-4 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-2.5 w-full">
           <div className="relative w-full sm:flex-1 min-w-0">
-            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-blue-500 dark:text-blue-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={searchTerm}
@@ -190,12 +190,12 @@ export function MatchHistoryView({
               }}
               placeholder="Search teams, venue, or match..."
               aria-label="Search matches by team or venue"
-              className="w-full pl-9 pr-3.5 py-2 text-xs sm:text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
+              className="w-full pl-9 pr-3.5 py-2 text-xs sm:text-sm bg-blue-50/40 dark:bg-[#07132B] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-blue-200/80 dark:border-blue-900/60 rounded-xl focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 focus:bg-white"
             />
           </div>
 
           <div className="grid grid-cols-3 sm:flex items-center gap-1.5 sm:gap-2.5 w-full sm:w-auto shrink-0">
-            <span className="hidden md:inline-flex font-semibold text-xs text-slate-500 dark:text-slate-400 items-center gap-1 shrink-0">
+            <span className="hidden md:inline-flex font-semibold text-xs text-blue-700 dark:text-blue-300 items-center gap-1 shrink-0">
               <Filter className="w-3.5 h-3.5" />
               <span>Filter:</span>
             </span>
@@ -207,7 +207,7 @@ export function MatchHistoryView({
                 setFormatFilter(e.target.value as 'all' | MatchFormat);
                 setCurrentPage(1);
               }}
-              className="w-full sm:w-auto shrink-0 px-2 sm:px-2.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none"
+              className="w-full sm:w-auto shrink-0 px-2 sm:px-2.5 py-2 text-xs bg-blue-50/70 dark:bg-blue-950/60 text-blue-900 dark:text-blue-100 border border-blue-200/80 dark:border-blue-900/60 rounded-lg focus:outline-none font-medium"
             >
               <option value="all">Format</option>
               <option value="T10">T10</option>
@@ -223,7 +223,7 @@ export function MatchHistoryView({
                 setDateFilter(e.target.value as DateRangeFilter);
                 setCurrentPage(1);
               }}
-              className="w-full sm:w-auto shrink-0 px-2 sm:px-2.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none"
+              className="w-full sm:w-auto shrink-0 px-2 sm:px-2.5 py-2 text-xs bg-blue-50/70 dark:bg-blue-950/60 text-blue-900 dark:text-blue-100 border border-blue-200/80 dark:border-blue-900/60 rounded-lg focus:outline-none font-medium"
             >
               <option value="all">All Time</option>
               <option value="7days">7 Days</option>
@@ -238,7 +238,7 @@ export function MatchHistoryView({
                 setSortOrder(e.target.value as SortOrder);
                 setCurrentPage(1);
               }}
-              className="w-full sm:w-auto shrink-0 px-2 sm:px-2.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none"
+              className="w-full sm:w-auto shrink-0 px-2 sm:px-2.5 py-2 text-xs bg-blue-50/70 dark:bg-blue-950/60 text-blue-900 dark:text-blue-100 border border-blue-200/80 dark:border-blue-900/60 rounded-lg focus:outline-none font-medium"
             >
               <option value="newest">Newest</option>
               <option value="oldest">Oldest</option>

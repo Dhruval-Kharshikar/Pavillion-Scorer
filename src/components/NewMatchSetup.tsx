@@ -265,16 +265,16 @@ export function NewMatchSetup({
       <form
         onSubmit={handleSubmit}
         noValidate
-        className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-8 flex flex-col justify-between gap-5 sm:gap-6 shadow-sm"
+        className="bg-white dark:bg-[#0A1735] border border-blue-200/80 dark:border-blue-900/50 rounded-2xl p-4 sm:p-8 flex flex-col justify-between gap-5 sm:gap-6 shadow-xs"
       >
           <div className="space-y-4 sm:space-y-6">
-            <div className="space-y-3 sm:space-y-4 pb-3 sm:pb-4 border-b border-slate-200 dark:border-slate-800">
+            <div className="space-y-3 sm:space-y-4 pb-3 sm:pb-4 border-b border-blue-100 dark:border-blue-900/40">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h2 className="font-display text-base sm:text-xl font-bold text-[#0A1D3D] dark:text-white">
                     Match Setup
                   </h2>
-                  <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-[11px] sm:text-xs text-blue-700 dark:text-blue-300 font-medium mt-0.5">
                     Step {activeIndex + 1} of {SETUP_TABS.length}
                   </p>
                 </div>
@@ -284,7 +284,7 @@ export function NewMatchSetup({
               <div
                 role="tablist"
                 aria-label="New Match Setup Steps"
-                className="grid grid-cols-4 gap-1 p-1 bg-slate-100 dark:bg-slate-800/90 rounded-xl w-full"
+                className="grid grid-cols-4 gap-1 p-1 bg-blue-50/90 dark:bg-blue-950/70 border border-blue-200/70 dark:border-blue-900/50 rounded-xl w-full"
               >
                 {SETUP_TABS.map((tab) => {
                   const isActive = activeStep === tab.id;
@@ -298,20 +298,20 @@ export function NewMatchSetup({
                       className={`relative min-h-[40px] px-2 sm:px-3 py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                         isActive
                           ? 'text-blue-700 dark:text-white'
-                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-blue-800 dark:hover:text-white'
                       }`}
                     >
                       {isActive && (
                         <motion.span
                           layoutId="new-match-tab-pill"
                           transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                          className="absolute inset-0 bg-white dark:bg-blue-700 rounded-lg shadow-sm border border-slate-200/80 dark:border-transparent"
+                          className="absolute inset-0 bg-amber-400 dark:bg-amber-400 rounded-lg shadow-sm text-slate-950"
                         />
                       )}
-                      <span className="relative z-10 block truncate sm:hidden">
+                      <span className={`relative z-10 block truncate sm:hidden ${isActive ? 'text-slate-950 font-bold' : ''}`}>
                         {tab.shortLabel}
                       </span>
-                      <span className="relative z-10 hidden sm:block truncate">
+                      <span className={`relative z-10 hidden sm:block truncate ${isActive ? 'text-slate-950 font-bold' : ''}`}>
                         {tab.label}
                       </span>
                     </button>
@@ -742,10 +742,10 @@ export function NewMatchSetup({
                   type="button"
                   disabled={isSubmitting}
                   onClick={handleStartMatchClick}
-                  className="min-h-[44px] px-6 py-2.5 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+                  className="min-h-[44px] px-6 py-2.5 bg-amber-500 hover:bg-amber-600 dark:bg-amber-500 dark:hover:bg-amber-600 disabled:opacity-60 disabled:cursor-not-allowed text-slate-950 text-sm font-bold rounded-xl shadow-md transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
                 >
                   <span>{isSubmitting ? 'Starting...' : 'Start Match'}</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <ArrowRight className="w-4 h-4 text-slate-950" />
                 </button>
               )}
             </div>

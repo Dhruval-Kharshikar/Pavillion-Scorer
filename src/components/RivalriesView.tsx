@@ -342,12 +342,12 @@ export function RivalriesView({
               return (
                 <div
                   key={r.id}
-                  className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5 shadow-sm"
+                  className="bg-white dark:bg-[#0A1735] border border-blue-200/80 dark:border-blue-900/50 rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5 shadow-xs hover:border-blue-300 dark:hover:border-blue-700 transition-colors"
                 >
                   <div className="space-y-3.5 sm:space-y-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <span className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase text-blue-700 dark:text-blue-400">
+                        <span className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase text-blue-700 dark:text-blue-300">
                           {stats.totalPlayed} Match{stats.totalPlayed !== 1 ? 'es' : ''} Recorded
                         </span>
                         <h3 className="font-display text-base sm:text-xl font-bold text-[#0A1D3D] dark:text-white mt-0.5">
@@ -369,7 +369,7 @@ export function RivalriesView({
                       </button>
                     </div>
 
-                    <div className="bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-4 space-y-2.5 sm:space-y-3">
+                    <div className="bg-blue-50/50 dark:bg-[#07132B] border border-blue-100 dark:border-blue-900/50 rounded-xl p-3 sm:p-4 space-y-2.5 sm:space-y-3">
                       <div className="grid grid-cols-2 gap-3 sm:gap-4">
                         <div className="space-y-0.5 sm:space-y-1">
                           <p className="font-display text-xs sm:text-base font-bold text-[#0A1D3D] dark:text-white truncate">
@@ -388,7 +388,7 @@ export function RivalriesView({
                           <p className="font-display text-xs sm:text-base font-bold text-[#0A1D3D] dark:text-white truncate">
                             {r.teamB}
                           </p>
-                          <p className="font-mono text-xl sm:text-2xl font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
+                          <p className="font-mono text-xl sm:text-2xl font-black text-sky-700 dark:text-sky-300 tabular-nums">
                             {stats.winsB}{' '}
                             <span className="text-[11px] sm:text-xs font-normal text-slate-500">wins</span>
                           </p>
@@ -408,7 +408,7 @@ export function RivalriesView({
                             />
                             <div
                               style={{ width: `${winPctB}%` }}
-                              className="bg-emerald-600 dark:bg-emerald-500 transition-all duration-300"
+                              className="bg-sky-500 dark:bg-sky-400 transition-all duration-300"
                               title={`${r.teamB}: ${winPctB}%`}
                             />
                           </div>

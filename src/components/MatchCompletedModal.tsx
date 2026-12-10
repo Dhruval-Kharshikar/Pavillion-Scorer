@@ -41,13 +41,13 @@ export function MatchCompletedModal({
         transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
         className="w-full max-w-md bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden"
       >
-        <div className="px-6 py-5 bg-emerald-50/80 dark:bg-[#0D2144] border-b border-emerald-200 dark:border-slate-800 text-slate-900 dark:text-white flex items-start gap-3">
-          <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-300 shrink-0 mt-0.5" />
+        <div className="px-6 py-5 bg-gradient-to-r from-blue-800 via-blue-700 to-blue-900 border-b border-blue-500/40 text-white flex items-start gap-3">
+          <CheckCircle2 className="w-6 h-6 text-white shrink-0 mt-0.5" />
           <div>
-            <p className="text-xs font-medium text-emerald-700 dark:text-blue-200">
+            <p className="text-xs font-medium text-blue-100">
               {match.format} | {match.oversLimit} Overs
             </p>
-            <h2 id="match-completed-title" className="font-display text-xl font-bold text-slate-900 dark:text-white">
+            <h2 id="match-completed-title" className="font-display text-xl font-bold text-white">
               Match Completed
             </h2>
           </div>
@@ -66,7 +66,7 @@ export function MatchCompletedModal({
           </div>
 
           {/* Final Score Summary */}
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800 space-y-2">
+          <div className="p-4 rounded-xl bg-blue-50/60 dark:bg-[#07132B] border border-blue-200/80 dark:border-blue-900/50 space-y-2">
             <div
               className={`flex items-baseline justify-between gap-4 ${
                 inn1Faded
