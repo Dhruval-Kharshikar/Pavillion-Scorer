@@ -367,7 +367,7 @@
     },
     "/rivalries/{rivalryId}": {
       "schema": { "$ref": "#/entities/Rivalry" },
-      "description": "Private head-to-head rivalries managed by authenticated users."
+      "description": "Head-to-head rivalries managed by authenticated users, readable by verified active partners."
     },
     "/partnerInvites/{inviteCode}": {
       "schema": { "$ref": "#/entities/PartnerInvite" },

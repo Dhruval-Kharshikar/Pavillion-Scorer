@@ -115,9 +115,16 @@ service cloud.firestore {
 
     match /rivalries/{rivalryId} {
       allow get: if signedIn() && validId(rivalryId)
-        && (resource == null || resource.data.ownerId == request.auth.uid);
+        && (
+          resource == null
+          || resource.data.ownerId == request.auth.uid
+          || isPartnerOf(resource.data.ownerId)
+        );
 
-      allow list: if signedIn() && resource.data.ownerId == request.auth.uid;
+      allow list: if signedIn() && (
+        resource.data.ownerId == request.auth.uid
+        || isPartnerOf(resource.data.ownerId)
+      );
 
       allow create: if signedIn() && validId(rivalryId)
         && isValidRivalry(request.resource.data)

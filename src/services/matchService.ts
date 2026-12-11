@@ -773,3 +773,16 @@ export function subscribeToUserRivalries(
     }
   );
 }
+
+export function subscribeToPartnerRivalries(
+  partnerUid: string,
+  onData: (rivalries: Rivalry[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const trimmedUid = partnerUid.trim();
+  if (!trimmedUid) {
+    onData([]);
+    return () => {};
+  }
+  return subscribeToUserRivalries(trimmedUid, onData, onError);
+}

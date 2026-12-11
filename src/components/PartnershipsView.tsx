@@ -4,6 +4,7 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  BarChart3,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -20,13 +21,17 @@ import {
   Radio,
   RefreshCw,
   Search,
+  Swords,
   Trophy,
   UserMinus,
   UserPlus,
   Users,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { subscribeToPartnerPublicMatches } from '../services/matchService';
+import {
+  subscribeToPartnerPublicMatches,
+  subscribeToPartnerRivalries,
+} from '../services/matchService';
 import {
   getOrCreatePartnerInvite,
   getPartnerSummary,
@@ -37,10 +42,12 @@ import {
   removePartnership,
   togglePartnerInviteActive,
 } from '../services/partnershipService';
-import { CricketMatch, MatchFormat, PartnerInvite, Partnership } from '../types/cricket';
+import { CricketMatch, MatchFormat, PartnerInvite, Partnership, Rivalry } from '../types/cricket';
+import { getRivalryDisplayHeading } from '../utils/scoringEngine';
 import { MatchCardList } from './MatchCardList';
+import { RivalryComparisonView } from './RivalryComparisonView';
 
-type PartnerTab = 'dashboard' | 'live' | 'history';
+type PartnerTab = 'dashboard' | 'live' | 'history' | 'rivalries';
 
 interface PartnershipsViewProps {
   user: User | null;
@@ -153,6 +160,10 @@ export function PartnershipsView({
   const [partnerMatches, setPartnerMatches] = useState<CricketMatch[]>([]);
   const [partnerMatchesLoading, setPartnerMatchesLoading] = useState(false);
   const [partnerMatchesError, setPartnerMatchesError] = useState<string | null>(null);
+  const [partnerRivalries, setPartnerRivalries] = useState<Rivalry[]>([]);
+  const [partnerRivalriesLoading, setPartnerRivalriesLoading] = useState(false);
+  const [partnerRivalriesError, setPartnerRivalriesError] = useState<string | null>(null);
+  const [selectedPartnerRivalry, setSelectedPartnerRivalry] = useState<Rivalry | null>(null);
   const [historySearch, setHistorySearch] = useState('');
   const [historyFormat, setHistoryFormat] = useState<'all' | MatchFormat>('all');
 
@@ -233,6 +244,93 @@ export function PartnershipsView({
     );
     return unsub;
   }, [user, selectedPartner]);
+
+  // Real-time subscription to selected partner's rivalries
+  useEffect(() => {
+    if (!user || !selectedPartner) {
+      setPartnerRivalries([]);
+      setPartnerRivalriesLoading(false);
+      setPartnerRivalriesError(null);
+      setSelectedPartnerRivalry(null);
+      return;
+    }
+    setPartnerRivalriesLoading(true);
+    setPartnerRivalriesError(null);
+    setSelectedPartnerRivalry(null);
+    const unsub = subscribeToPartnerRivalries(
+      selectedPartner.partnerUid,
+      (items) => {
+        setPartnerRivalries(items);
+        setPartnerRivalriesError(null);
+        setPartnerRivalriesLoading(false);
+      },
+      () => {
+        setPartnerRivalriesLoading(false);
+        setPartnerRivalriesError(
+          `Unable to load ${selectedPartner.partnerName}'s rivalries right now.`
+        );
+      }
+    );
+    return unsub;
+  }, [user, selectedPartner]);
+
+  const activePartnerRivalry = useMemo(() => {
+    if (!selectedPartnerRivalry) return null;
+    return partnerRivalries.find((r) => r.id === selectedPartnerRivalry.id) || null;
+  }, [selectedPartnerRivalry, partnerRivalries]);
+
+  const getPartnerRivalryStats = (r: Rivalry) => {
+    const tA = r.teamA.toLowerCase();
+    const tB = r.teamB.toLowerCase();
+
+    const rivalryMatches = partnerMatches
+      .filter((m) => {
+        const mA = m.teamAName.toLowerCase();
+        const mB = m.teamBName.toLowerCase();
+        return (mA === tA && mB === tB) || (mA === tB && mB === tA);
+      })
+      .sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs));
+
+    let winsA = 0;
+    let winsB = 0;
+    let ties = 0;
+    let highA = 0;
+    let highB = 0;
+
+    rivalryMatches.forEach((m) => {
+      if (m.status !== 'completed' || !m.innings2) return;
+
+      const inn1Team = m.innings1.battingTeam.toLowerCase();
+      const inn2Team = m.innings2.battingTeam.toLowerCase();
+      const runsInn1 = m.innings1.runs;
+      const runsInn2 = m.innings2.runs;
+
+      if (inn1Team === tA) highA = Math.max(highA, runsInn1);
+      if (inn1Team === tB) highB = Math.max(highB, runsInn1);
+      if (inn2Team === tA) highA = Math.max(highA, runsInn2);
+      if (inn2Team === tB) highB = Math.max(highB, runsInn2);
+
+      if (runsInn1 > runsInn2) {
+        if (inn1Team === tA) winsA++;
+        else if (inn1Team === tB) winsB++;
+      } else if (runsInn2 > runsInn1) {
+        if (inn2Team === tA) winsA++;
+        else if (inn2Team === tB) winsB++;
+      } else {
+        ties++;
+      }
+    });
+
+    return {
+      totalPlayed: rivalryMatches.length,
+      completedCount: winsA + winsB + ties,
+      winsA,
+      winsB,
+      ties,
+      highA,
+      highB,
+    };
+  };
 
   const partnerLiveMatches = useMemo(
     () => partnerMatches.filter((m) => m.status === 'in_progress'),
@@ -374,7 +472,7 @@ export function PartnershipsView({
               Collaborate with Partnership
             </h1>
             <p className="text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
-              Sign in to share your Partnership invite link, connect with fellow scorers, browse their public dashboards and history, and co-score live matches together.
+              Sign in to share your Partnership invite link, connect with fellow scorers, browse their public dashboards, rivalries, and history, and co-score live matches together.
             </p>
           </div>
 
@@ -407,7 +505,19 @@ export function PartnershipsView({
     );
   }
 
-  // Partner Detail Workspace (Dashboard / Live Matches / Match History)
+  // Partner Rivalry Player Comparison View (computed strictly from partner's public matches)
+  if (selectedPartner && activePartnerRivalry) {
+    return (
+      <RivalryComparisonView
+        rivalry={activePartnerRivalry}
+        matches={partnerMatches}
+        loading={partnerMatchesLoading && partnerMatches.length === 0}
+        onBack={() => setSelectedPartnerRivalry(null)}
+      />
+    );
+  }
+
+  // Partner Detail Workspace (Dashboard / Live Matches / Match History / Rivalries)
   if (selectedPartner) {
     const totalRuns = partnerMatches.reduce(
       (acc, m) => acc + (m.innings1?.runs || 0) + (m.innings2?.runs || 0),
@@ -433,6 +543,7 @@ export function PartnershipsView({
                 onClick={() => {
                   onSelectPartner(null);
                   setPartnerTab('dashboard');
+                  setSelectedPartnerRivalry(null);
                   setHistorySearch('');
                   setHistoryFormat('all');
                 }}
@@ -502,7 +613,7 @@ export function PartnershipsView({
             </div>
           </div>
 
-          {/* 3-Tab Navigation: Dashboard / Live Matches / Match History */}
+          {/* 4-Tab Navigation: Dashboard / Live Matches / Match History / Rivalries */}
           <div
             role="tablist"
             aria-label="Partner Workspace Views"
@@ -518,6 +629,12 @@ export function PartnershipsView({
                   icon: History,
                   count: partnerCompletedMatches.length,
                 },
+                {
+                  id: 'rivalries',
+                  label: 'Rivalries',
+                  icon: Swords,
+                  count: partnerRivalries.length,
+                },
               ] as const
             ).map((tab) => {
               const isActive = partnerTab === tab.id;
@@ -528,7 +645,10 @@ export function PartnershipsView({
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  onClick={() => setPartnerTab(tab.id)}
+                  onClick={() => {
+                    setPartnerTab(tab.id);
+                    setSelectedPartnerRivalry(null);
+                  }}
                   className={`relative inline-flex items-center gap-1.5 py-3 px-3.5 sm:px-5 text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors focus:outline-none ${
                     isActive
                       ? 'text-blue-700 dark:text-blue-300'
@@ -721,6 +841,75 @@ export function PartnershipsView({
                   </div>
                 )}
               </section>
+
+              {/* Partner Team Rivalries Preview */}
+              <section className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Swords className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <h2 className="font-display text-base sm:text-xl font-bold text-[#0A1D3D] dark:text-white">
+                      Team Rivalries ({partnerRivalries.length})
+                    </h2>
+                  </div>
+                  {partnerRivalries.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setPartnerTab('rivalries')}
+                      className="text-xs sm:text-sm font-semibold text-blue-700 dark:text-blue-300 hover:underline inline-flex items-center gap-1"
+                    >
+                      <span>View All</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {partnerRivalriesLoading && partnerRivalries.length === 0 ? (
+                  <div className="h-32 bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl animate-pulse" />
+                ) : partnerRivalries.length > 0 ? (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {partnerRivalries.slice(0, 2).map((r) => {
+                      const stats = getPartnerRivalryStats(r);
+                      const displayHeading = getRivalryDisplayHeading(r, partnerMatches);
+                      return (
+                        <div
+                          key={r.id}
+                          className="bg-white dark:bg-[#0A1735] border border-blue-200/80 dark:border-blue-900/50 rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3 shadow-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-300">
+                              {stats.totalPlayed} Public Match{stats.totalPlayed !== 1 ? 'es' : ''}
+                            </p>
+                            <p className="font-display text-sm sm:text-base font-bold text-[#0A1D3D] dark:text-white truncate mt-0.5">
+                              {displayHeading}
+                            </p>
+                            <p className="text-xs font-mono text-slate-600 dark:text-slate-300 mt-1 truncate">
+                              {r.teamA} {stats.winsA} – {stats.winsB} {r.teamB}
+                              {stats.ties > 0 ? ` (${stats.ties} tie${stats.ties > 1 ? 's' : ''})` : ''}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPartnerRivalry(r)}
+                            className="min-h-[34px] px-3 py-1.5 bg-slate-100 hover:bg-blue-100 hover:text-[#0A1D3D] dark:bg-slate-800 dark:hover:bg-blue-900/60 dark:hover:text-blue-100 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                          >
+                            <BarChart3 className="w-3.5 h-3.5" />
+                            <span>Stats</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="bg-white/90 dark:bg-[#0A1735] border border-blue-100 dark:border-blue-900/50 rounded-2xl p-6 text-center">
+                    <p className="text-sm font-semibold text-[#0A1D3D] dark:text-white">
+                      No rivalries tracked yet
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      When {selectedPartner.partnerName} tracks team rivalries, their head-to-head records and top performers will appear here.
+                    </p>
+                  </div>
+                )}
+              </section>
             </motion.div>
           )}
 
@@ -839,6 +1028,162 @@ export function PartnershipsView({
               )}
             </motion.div>
           )}
+
+          {partnerTab === 'rivalries' && (
+            <motion.div
+              key="partner-tab-rivalries"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.16 }}
+              className="space-y-4"
+            >
+              <div className="bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-900/60 rounded-2xl px-4 py-3 text-xs sm:text-sm text-blue-900 dark:text-blue-200 flex items-center gap-2.5">
+                <Swords className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                <p>
+                  Viewing {selectedPartner.partnerName}&apos;s tracked rivalries. Head-to-head records and player comparisons reflect public matches only.
+                </p>
+              </div>
+
+              {partnerRivalriesError && (
+                <div
+                  role="alert"
+                  className="bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-2xl p-4 flex items-center gap-3 text-xs sm:text-sm text-red-800 dark:text-red-200"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400" />
+                  <p>{partnerRivalriesError}</p>
+                </div>
+              )}
+
+              {partnerRivalriesLoading && partnerRivalries.length === 0 ? (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+                  {[1, 2].map((n) => (
+                    <div
+                      key={n}
+                      className="h-64 bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl animate-pulse"
+                    />
+                  ))}
+                </div>
+              ) : partnerRivalries.length > 0 ? (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+                  {partnerRivalries.map((r) => {
+                    const stats = getPartnerRivalryStats(r);
+                    const displayHeading = getRivalryDisplayHeading(r, partnerMatches);
+                    const totalGames = stats.completedCount || 1;
+                    const winPctA = Math.round((stats.winsA / totalGames) * 100);
+                    const winPctB = Math.round((stats.winsB / totalGames) * 100);
+
+                    return (
+                      <div
+                        key={r.id}
+                        className="bg-white dark:bg-[#0A1735] border border-blue-200/80 dark:border-blue-900/50 rounded-2xl p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5 shadow-xs hover:border-blue-300 dark:hover:border-blue-700 transition-colors"
+                      >
+                        <div className="space-y-3.5 sm:space-y-4">
+                          <div>
+                            <span className="text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase text-blue-700 dark:text-blue-300">
+                              {stats.totalPlayed} Public Match{stats.totalPlayed !== 1 ? 'es' : ''} Recorded
+                            </span>
+                            <h3 className="font-display text-base sm:text-xl font-bold text-[#0A1D3D] dark:text-white mt-0.5">
+                              {displayHeading}
+                            </h3>
+                            {r.description && (
+                              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-1">
+                                {r.description}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="bg-blue-50/50 dark:bg-[#07132B] border border-blue-100 dark:border-blue-900/50 rounded-xl p-3 sm:p-4 space-y-2.5 sm:space-y-3">
+                            <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                              <div className="space-y-0.5 sm:space-y-1">
+                                <p className="font-display text-xs sm:text-base font-bold text-[#0A1D3D] dark:text-white truncate">
+                                  {r.teamA}
+                                </p>
+                                <p className="font-mono text-xl sm:text-2xl font-black text-blue-700 dark:text-blue-400 tabular-nums">
+                                  {stats.winsA}{' '}
+                                  <span className="text-[11px] sm:text-xs font-normal text-slate-500">wins</span>
+                                </p>
+                                <p className="text-[10px] sm:text-[11px] text-slate-500 font-mono">
+                                  High: {stats.highA || '—'}
+                                </p>
+                              </div>
+
+                              <div className="space-y-0.5 sm:space-y-1 text-right">
+                                <p className="font-display text-xs sm:text-base font-bold text-[#0A1D3D] dark:text-white truncate">
+                                  {r.teamB}
+                                </p>
+                                <p className="font-mono text-xl sm:text-2xl font-black text-sky-700 dark:text-sky-300 tabular-nums">
+                                  {stats.winsB}{' '}
+                                  <span className="text-[11px] sm:text-xs font-normal text-slate-500">wins</span>
+                                </p>
+                                <p className="text-[10px] sm:text-[11px] text-slate-500 font-mono">
+                                  High: {stats.highB || '—'}
+                                </p>
+                              </div>
+                            </div>
+
+                            {stats.completedCount > 0 ? (
+                              <div className="space-y-1">
+                                <div className="h-2 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden flex">
+                                  <div
+                                    style={{ width: `${winPctA}%` }}
+                                    className="bg-blue-600 dark:bg-blue-500 transition-all duration-300"
+                                    title={`${r.teamA}: ${winPctA}%`}
+                                  />
+                                  <div
+                                    style={{ width: `${winPctB}%` }}
+                                    className="bg-sky-500 dark:bg-sky-400 transition-all duration-300"
+                                    title={`${r.teamB}: ${winPctB}%`}
+                                  />
+                                </div>
+                                <div className="flex justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                                  <span>{winPctA}%</span>
+                                  {stats.ties > 0 && (
+                                    <span>
+                                      {stats.ties} tie{stats.ties > 1 ? 's' : ''}
+                                    </span>
+                                  )}
+                                  <span>{winPctB}%</span>
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="text-[11px] text-slate-400 dark:text-slate-500 text-center">
+                                No completed public matches recorded yet between these teams.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="pt-3 sm:pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2.5 sm:gap-3">
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Public head-to-head
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPartnerRivalry(r)}
+                            className="min-h-[36px] sm:min-h-[38px] px-3.5 sm:px-4 py-1.5 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-[11px] sm:text-xs font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shadow-xs"
+                          >
+                            <BarChart3 className="w-3.5 h-3.5" />
+                            <span>Player Comparison</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="bg-white dark:bg-[#0A1735] border border-blue-200/70 dark:border-blue-900/50 rounded-2xl p-10 text-center space-y-2">
+                  <Swords className="w-8 h-8 text-slate-400 mx-auto" />
+                  <h2 className="font-display text-lg font-bold text-[#0A1D3D] dark:text-white">
+                    No Rivalries Tracked Yet
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+                    {selectedPartner.partnerName} hasn&apos;t created any team rivalries yet.
+                  </p>
+                </div>
+              )}
+            </motion.div>
+          )}
         </AnimatePresence>
       </div>
     );
@@ -865,7 +1210,7 @@ export function PartnershipsView({
           </h1>
         </div>
         <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-2xl">
-          Share your invite code so collaborators can join your scoring repository, watch your public matches, and co-score live. Click any partner below to view their dashboard, live matches, and match history.
+          Share your invite code so collaborators can join your scoring repository, watch your public matches, and co-score live. Click any partner below to view their dashboard, live matches, match history, and rivalries.
         </p>
       </div>
 
@@ -1140,7 +1485,7 @@ export function PartnershipsView({
                         {partner.partnerName}
                       </p>
                       <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                        Connected {dateStr} • View Dashboard, Live &amp; History
+                        Connected {dateStr} • Dashboard, Live, History &amp; Rivalries
                       </p>
                     </div>
                   </div>

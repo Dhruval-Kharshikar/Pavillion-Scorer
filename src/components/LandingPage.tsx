@@ -1250,7 +1250,7 @@ export function LandingPage({
                   </h3>
                 </div>
                 <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Share your personal Partnership invite code or link so trusted collaborators can join—just like adding a collaborator to a repository. Click any connected partner on the Partnership page to view their public Dashboard, watch their Match History, and co-score their live public matches ball-by-ball in real time. Every match defaults to Public, while Private matches remain strictly hidden from all partners.
+                  Share your personal Partnership invite code or link so trusted collaborators can join—just like adding a collaborator to a repository. Click any connected partner on the Partnership page to view their public Dashboard, Match History, and Rivalries, and co-score their live public matches ball-by-ball in real time. Every match defaults to Public, while Private matches remain strictly hidden from all partners.
                 </p>
               </div>
 
@@ -1265,7 +1265,7 @@ export function LandingPage({
                         Rohan Kulkarni
                       </p>
                       <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                        Dashboard · Live Matches · History
+                        Dashboard · Live · History · Rivalries
                       </p>
                     </div>
                   </div>
