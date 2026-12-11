@@ -10,7 +10,7 @@ import {
   PlusCircle,
   Search,
 } from 'lucide-react';
-import { CricketMatch, MatchFormat } from '../types/cricket';
+import { CricketMatch, MatchFormat, MatchVisibility } from '../types/cricket';
 import { MatchCardList } from './MatchCardList';
 
 interface MatchHistoryViewProps {
@@ -21,6 +21,7 @@ interface MatchHistoryViewProps {
   onOpenMatch: (match: CricketMatch, initialTab: 'live' | 'scorecard') => void;
   onDeleteMatch: (matchId: string) => void;
   onShareMatch?: (match: CricketMatch) => void;
+  onToggleVisibility?: (match: CricketMatch, nextVisibility: MatchVisibility) => void;
   onNewMatch: () => void;
   onOpenAuth: (mode: 'login' | 'signup') => void;
   onBack: () => void;
@@ -39,6 +40,7 @@ export function MatchHistoryView({
   onOpenMatch,
   onDeleteMatch,
   onShareMatch,
+  onToggleVisibility,
   onNewMatch,
   onOpenAuth,
   onBack,
@@ -294,6 +296,7 @@ export function MatchHistoryView({
             onOpenMatch={onOpenMatch}
             onDeleteMatch={onDeleteMatch}
             onShareMatch={onShareMatch}
+            onToggleVisibility={onToggleVisibility}
           />
 
           {totalPages > 1 && (

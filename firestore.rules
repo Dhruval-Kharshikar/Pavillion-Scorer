@@ -11,6 +11,25 @@ service cloud.firestore {
         && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function partnershipId(uidA, uidB) {
+      return uidA < uidB ? uidA + '_' + uidB : uidB + '_' + uidA;
+    }
+
+    function isPartnerOf(ownerId) {
+      return signedIn()
+        && ownerId is string
+        && ownerId != request.auth.uid
+        && exists(/databases/$(database)/documents/partnerships/$(partnershipId(request.auth.uid, ownerId)));
+    }
+
+    function isPublicMatch(data) {
+      return !('visibility' in data) || data.visibility == 'public';
+    }
+
+    function isValidVisibility(data) {
+      return !('visibility' in data) || data.visibility in ['public', 'private'];
+    }
+
     match /users/{userId} {
       allow get: if signedIn() && request.auth.uid == userId;
       allow create, update: if signedIn()
@@ -22,10 +41,14 @@ service cloud.firestore {
     match /matches/{matchId} {
       allow get: if validId(matchId) && (
         (signedIn() && (resource == null || resource.data.ownerId == request.auth.uid))
-        || (resource != null && resource.data.isShared == true)
+        || (resource != null && isPublicMatch(resource.data) && isPartnerOf(resource.data.ownerId))
+        || (resource != null && resource.data.isShared == true && isPublicMatch(resource.data))
       );
 
-      allow list: if signedIn() && resource.data.ownerId == request.auth.uid;
+      allow list: if signedIn() && (
+        resource.data.ownerId == request.auth.uid
+        || resource.data.visibility == 'public'
+      );
 
       allow create: if signedIn() && validId(matchId)
         && request.resource.data.ownerId == request.auth.uid
@@ -33,22 +56,47 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time
         && request.resource.data.title is string
         && request.resource.data.title.size() <= 120
-        && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool);
+        && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool)
+        && isValidVisibility(request.resource.data);
 
       allow update: if signedIn() && validId(matchId)
-        && resource.data.ownerId == request.auth.uid
         && request.resource.data.ownerId == resource.data.ownerId
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time
+        && isValidVisibility(request.resource.data)
         && (
+          // Tier 1: Match Owner
           (
-            resource.data.status != 'completed'
-            && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool)
+            resource.data.ownerId == request.auth.uid
+            && (
+              (
+                resource.data.status != 'completed'
+                && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool)
+              )
+              || (
+                resource.data.status == 'completed'
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isShared', 'visibility', 'updatedAt'])
+                && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool)
+              )
+            )
           )
+          // Tier 2: Verified Active Partner co-scoring a public live match
           || (
-            resource.data.status == 'completed'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isShared', 'updatedAt'])
-            && request.resource.data.isShared is bool
+            isPartnerOf(resource.data.ownerId)
+            && isPublicMatch(resource.data)
+            && resource.data.status != 'completed'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'currentInnings',
+              'resultText',
+              'innings1',
+              'innings2',
+              'status',
+              'updatedAt'
+            ])
+            && request.resource.data.status in ['in_progress', 'completed']
+            && request.resource.data.currentInnings in [1, 2]
+            && request.resource.data.resultText is string
+            && request.resource.data.resultText.size() <= 200
           )
         );
 
@@ -91,6 +139,127 @@ service cloud.firestore {
         ]);
 
       allow delete: if signedIn() && validId(rivalryId) && resource.data.ownerId == request.auth.uid;
+    }
+
+    function isValidPartnerInvite(data, inviteCode) {
+      return data.keys().hasAll(['code', 'ownerId', 'ownerName', 'ownerPhotoURL', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'ownerId', 'ownerName', 'ownerPhotoURL', 'isActive', 'createdAt', 'updatedAt'])
+        && data.code is string
+        && data.code == inviteCode
+        && data.code.size() >= 6
+        && data.code.size() <= 32
+        && data.code.matches('^[A-Z0-9_\\-]+$')
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerName is string
+        && data.ownerName.size() >= 1
+        && data.ownerName.size() <= 80
+        && data.ownerPhotoURL is string
+        && data.ownerPhotoURL.size() <= 500
+        && data.isActive is bool;
+    }
+
+    match /partnerInvites/{inviteCode} {
+      allow get: if signedIn() && validId(inviteCode);
+
+      allow list: if signedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if signedIn() && validId(inviteCode)
+        && isValidPartnerInvite(request.resource.data, inviteCode)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if signedIn() && validId(inviteCode)
+        && resource.data.ownerId == request.auth.uid
+        && isValidPartnerInvite(request.resource.data, inviteCode)
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.code == resource.data.code
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if signedIn() && validId(inviteCode)
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    function isValidPartnership(data, pairId) {
+      return data.keys().hasAll([
+          'memberIds',
+          'user1Id',
+          'user1Name',
+          'user1PhotoURL',
+          'user2Id',
+          'user2Name',
+          'user2PhotoURL',
+          'initiatedBy',
+          'hostUid',
+          'inviteCode',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'memberIds',
+          'user1Id',
+          'user1Name',
+          'user1PhotoURL',
+          'user2Id',
+          'user2Name',
+          'user2PhotoURL',
+          'initiatedBy',
+          'hostUid',
+          'inviteCode',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.memberIds is list
+        && data.memberIds.size() == 2
+        && data.user1Id is string
+        && data.user1Id.size() >= 1
+        && data.user1Id.size() <= 128
+        && data.user2Id is string
+        && data.user2Id.size() >= 1
+        && data.user2Id.size() <= 128
+        && data.user1Id < data.user2Id
+        && data.memberIds[0] == data.user1Id
+        && data.memberIds[1] == data.user2Id
+        && pairId == data.user1Id + '_' + data.user2Id
+        && data.user1Name is string && data.user1Name.size() >= 1 && data.user1Name.size() <= 80
+        && data.user1PhotoURL is string && data.user1PhotoURL.size() <= 500
+        && data.user2Name is string && data.user2Name.size() >= 1 && data.user2Name.size() <= 80
+        && data.user2PhotoURL is string && data.user2PhotoURL.size() <= 500
+        && data.initiatedBy is string && data.initiatedBy == request.auth.uid
+        && data.hostUid is string && data.hostUid != request.auth.uid
+        && data.initiatedBy in data.memberIds
+        && data.hostUid in data.memberIds
+        && data.inviteCode is string
+        && data.inviteCode.size() >= 6
+        && data.inviteCode.size() <= 32
+        && data.inviteCode.matches('^[A-Z0-9_\\-]+$');
+    }
+
+    match /partnerships/{pairId} {
+      allow get: if signedIn() && validId(pairId)
+        && (resource == null || request.auth.uid in resource.data.memberIds);
+
+      allow list: if signedIn() && request.auth.uid in resource.data.memberIds;
+
+      allow create: if signedIn() && validId(pairId)
+        && isValidPartnership(request.resource.data, pairId)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && exists(/databases/$(database)/documents/partnerInvites/$(request.resource.data.inviteCode))
+        && get(/databases/$(database)/documents/partnerInvites/$(request.resource.data.inviteCode)).data.ownerId == request.resource.data.hostUid
+        && get(/databases/$(database)/documents/partnerInvites/$(request.resource.data.inviteCode)).data.isActive == true;
+
+      allow update: if false;
+
+      allow delete: if signedIn() && validId(pairId)
+        && request.auth.uid in resource.data.memberIds;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

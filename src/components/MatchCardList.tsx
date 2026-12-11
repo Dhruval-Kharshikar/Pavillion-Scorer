@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Share2, Trash2 } from 'lucide-react';
-import { CricketMatch } from '../types/cricket';
+import { Globe, Lock, Share2, Trash2 } from 'lucide-react';
+import { CricketMatch, MatchVisibility } from '../types/cricket';
 import { deriveShortCode, formatOvers } from '../utils/scoringEngine';
 
 export function getMatchTeamShortCode(match: CricketMatch, teamName: string): string {
@@ -42,9 +42,11 @@ interface MatchCardListProps {
   activeMatchId?: string | null;
   resumeLabel?: string;
   clickableCards?: boolean;
+  showVisibilityBadge?: boolean;
   onOpenMatch: (match: CricketMatch, initialTab: 'live' | 'scorecard') => void;
   onDeleteMatch?: (matchId: string) => void;
   onShareMatch?: (match: CricketMatch) => void;
+  onToggleVisibility?: (match: CricketMatch, nextVisibility: MatchVisibility) => void;
 }
 
 export function MatchCardList({
@@ -52,9 +54,11 @@ export function MatchCardList({
   activeMatchId,
   resumeLabel = 'Resume Scoring',
   clickableCards = false,
+  showVisibilityBadge = true,
   onOpenMatch,
   onDeleteMatch,
   onShareMatch,
+  onToggleVisibility,
 }: MatchCardListProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -116,20 +120,73 @@ export function MatchCardList({
                 )}
               </div>
 
-              {onShareMatch && (
-                <button
-                  type="button"
-                  aria-label={`Share ${m.title}`}
-                  title={m.isShared ? 'Public link active — Share match' : 'Share match'}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onShareMatch(m);
-                  }}
-                  className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-slate-700 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400 transition-colors shrink-0 focus:outline-none"
-                >
-                  <Share2 className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
-                </button>
-              )}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {showVisibilityBadge &&
+                  (() => {
+                    const isPrivate = m.visibility === 'private';
+                    const nextVis: MatchVisibility = isPrivate ? 'public' : 'private';
+                    if (onToggleVisibility) {
+                      return (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleVisibility(m, nextVis);
+                          }}
+                          title={
+                            isPrivate
+                              ? 'Private match (hidden from partners) — Click to make Public'
+                              : 'Public match (visible to partners) — Click to make Private'
+                          }
+                          aria-label={`Set ${m.title} to ${nextVis}`}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                            isPrivate
+                              ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700'
+                              : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 dark:text-blue-300 dark:border-blue-800/80'
+                          }`}
+                        >
+                          {isPrivate ? (
+                            <Lock className="w-3 h-3 shrink-0" />
+                          ) : (
+                            <Globe className="w-3 h-3 shrink-0" />
+                          )}
+                          <span>{isPrivate ? 'Private' : 'Public'}</span>
+                        </button>
+                      );
+                    }
+                    return (
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] sm:text-[11px] font-semibold whitespace-nowrap ${
+                          isPrivate
+                            ? 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
+                            : 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800/80'
+                        }`}
+                      >
+                        {isPrivate ? (
+                          <Lock className="w-3 h-3 shrink-0" />
+                        ) : (
+                          <Globe className="w-3 h-3 shrink-0" />
+                        )}
+                        <span>{isPrivate ? 'Private' : 'Public'}</span>
+                      </span>
+                    );
+                  })()}
+
+                {onShareMatch && (
+                  <button
+                    type="button"
+                    aria-label={`Share ${m.title}`}
+                    title={m.isShared ? 'Public link active — Share match' : 'Share match'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onShareMatch(m);
+                    }}
+                    className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-slate-700 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400 transition-colors shrink-0 focus:outline-none"
+                  >
+                    <Share2 className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Bottom Content + Action Buttons */}

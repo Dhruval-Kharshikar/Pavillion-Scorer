@@ -1,6 +1,7 @@
 export type MatchFormat = 'T10' | 'T20' | 'ODI' | 'CUSTOM';
 export type TossDecision = 'bat' | 'bowl';
 export type MatchStatus = 'in_progress' | 'completed';
+export type MatchVisibility = 'public' | 'private';
 export type ExtraType = 'none' | 'wide' | 'noball' | 'bye' | 'legbye';
 export type DismissalType =
   | 'bowled'
@@ -102,6 +103,7 @@ export interface CricketMatch {
   innings1: InningsData;
   innings2: InningsData | null;
   isShared?: boolean;
+  visibility?: MatchVisibility;
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -117,6 +119,7 @@ export interface NewMatchConfig {
   teamBShort: string;
   tossWinner: string;
   tossDecision: TossDecision;
+  visibility?: MatchVisibility;
   opener1Name: string;
   opener2Name: string;
   openingBowlerName: string;
@@ -131,5 +134,31 @@ export interface Rivalry {
   description?: string;
   createdAtMs: number;
   updatedAtMs?: number;
+}
+
+export interface PartnerInvite {
+  code: string;
+  ownerId: string;
+  ownerName: string;
+  ownerPhotoURL: string;
+  isActive: boolean;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface Partnership {
+  id: string;
+  memberIds: [string, string];
+  user1Id: string;
+  user1Name: string;
+  user1PhotoURL: string;
+  user2Id: string;
+  user2Name: string;
+  user2PhotoURL: string;
+  initiatedBy: string;
+  hostUid: string;
+  inviteCode: string;
+  createdAtMs: number;
+  updatedAtMs: number;
 }
 

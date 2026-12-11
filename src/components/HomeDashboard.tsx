@@ -8,7 +8,7 @@ import {
   Radio,
   Trophy,
 } from 'lucide-react';
-import { CricketMatch } from '../types/cricket';
+import { CricketMatch, MatchVisibility } from '../types/cricket';
 import { MatchCardList } from './MatchCardList';
 
 interface HomeDashboardProps {
@@ -22,6 +22,7 @@ interface HomeDashboardProps {
   onViewScorecard: (match: CricketMatch, initialTab: 'live' | 'scorecard') => void;
   onDeleteMatch?: (matchId: string) => void;
   onShareMatch?: (match: CricketMatch) => void;
+  onToggleVisibility?: (match: CricketMatch, nextVisibility: MatchVisibility) => void;
   onViewAllHistory: () => void;
   onViewRivalries: () => void;
   onOpenAuth: (mode: 'login' | 'signup') => void;
@@ -38,6 +39,7 @@ export function HomeDashboard({
   onViewScorecard,
   onDeleteMatch,
   onShareMatch,
+  onToggleVisibility,
   onViewAllHistory,
   onOpenAuth,
 }: HomeDashboardProps) {
@@ -163,6 +165,7 @@ export function HomeDashboard({
             onOpenMatch={onContinueMatch}
             onDeleteMatch={onDeleteMatch}
             onShareMatch={onShareMatch}
+            onToggleVisibility={onToggleVisibility}
           />
         ) : (
           <div className="bg-white/90 dark:bg-[#0A1735] border border-blue-100 dark:border-blue-900/50 rounded-2xl p-8 text-center space-y-3 shadow-xs">
@@ -241,6 +244,7 @@ export function HomeDashboard({
             clickableCards
             onOpenMatch={onViewScorecard}
             onShareMatch={onShareMatch}
+            onToggleVisibility={onToggleVisibility}
           />
         ) : (
           <div className="bg-white/90 dark:bg-[#0A1735] border border-blue-100 dark:border-blue-900/50 rounded-2xl p-8 text-center space-y-2 shadow-xs">

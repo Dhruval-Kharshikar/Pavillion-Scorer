@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -13,7 +14,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { CricketMatch, InningsData, Rivalry } from '../types/cricket';
+import { CricketMatch, InningsData, MatchVisibility, Rivalry } from '../types/cricket';
 import { deriveShortCode, normalizeCompletedResultText } from '../utils/scoringEngine';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
@@ -44,7 +45,7 @@ const REQUIRED_MATCH_KEYS = [
   'updatedAt',
 ] as const;
 
-const ALLOWED_MATCH_KEYS = new Set<string>([...REQUIRED_MATCH_KEYS, 'isShared']);
+const ALLOWED_MATCH_KEYS = new Set<string>([...REQUIRED_MATCH_KEYS, 'isShared', 'visibility']);
 
 const REQUIRED_INNINGS_KEYS = [
   'battingTeam',
@@ -138,6 +139,9 @@ function hasLegacySchemaDrift(d: Record<string, unknown>): boolean {
     return true;
   }
   if ('isShared' in d && typeof d.isShared !== 'boolean') {
+    return true;
+  }
+  if ('visibility' in d && d.visibility !== 'public' && d.visibility !== 'private') {
     return true;
   }
   if (
@@ -388,6 +392,7 @@ export async function createMatchInFirestore(
     innings1: sanitizeInnings(match.innings1),
     innings2: match.innings2 ? sanitizeInnings(match.innings2) : null,
     isShared: Boolean(match.isShared),
+    visibility: match.visibility === 'private' ? 'private' : 'public',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
@@ -412,6 +417,44 @@ export async function setMatchSharingInFirestore(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function setMatchVisibilityInFirestore(
+  matchId: string,
+  visibility: MatchVisibility
+): Promise<void> {
+  const path = `matches/${matchId}`;
+  try {
+    await updateDoc(doc(db, 'matches', matchId), {
+      visibility: visibility === 'private' ? 'private' : 'public',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function backfillOwnerMatchesVisibility(uid: string): Promise<void> {
+  const path = 'matches';
+  try {
+    const q = query(collection(db, path), where('ownerId', '==', uid), limit(100));
+    const snapshot = await getDocs(q);
+    const missingDocs = snapshot.docs.filter((docSnap) => {
+      const data = docSnap.data() as Record<string, unknown>;
+      return data.visibility !== 'public' && data.visibility !== 'private';
+    });
+    if (missingDocs.length === 0) return;
+    await Promise.all(
+      missingDocs.map((docSnap) =>
+        updateDoc(doc(db, path, docSnap.id), {
+          visibility: 'public',
+          updatedAt: serverTimestamp(),
+        }).catch(() => undefined)
+      )
+    );
+  } catch {
+    // Non-critical background backfill; ignore transient errors
   }
 }
 
@@ -444,6 +487,9 @@ export async function updateMatchInFirestore(
     payload.teamBName = teamBName;
     payload.teamBShort = teamBShort;
     payload.tossWinner = tossWinner;
+    if (match.visibility === 'public' || match.visibility === 'private') {
+      payload.visibility = match.visibility;
+    }
   }
   if (isCompleting || match.status === 'completed') {
     payload.status = 'completed';
@@ -532,6 +578,7 @@ function mapDocToMatch(
     innings1,
     innings2,
     isShared: Boolean(d.isShared),
+    visibility: d.visibility === 'private' ? 'private' : 'public',
     createdAtMs: timestampToMs(d.createdAt),
     updatedAtMs: timestampToMs(d.updatedAt),
   };
@@ -594,6 +641,63 @@ export function subscribeToSharedMatch(
       const msg = error instanceof Error ? error.message : String(error);
       console.error('Shared match subscription error:', msg);
       onData(null, 'This live share link is private or currently unavailable.');
+    }
+  );
+}
+
+export function subscribeToPartnerPublicMatches(
+  partnerUid: string,
+  onData: (matches: CricketMatch[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const path = 'matches';
+  const q = query(
+    collection(db, path),
+    where('ownerId', '==', partnerUid),
+    where('visibility', '==', 'public'),
+    limit(100)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: CricketMatch[] = snapshot.docs
+        .map((docSnap) => mapDocToMatch(docSnap.id, docSnap.data() as Record<string, unknown>, partnerUid))
+        .filter((m) => m.visibility !== 'private');
+      items.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onData(items);
+    },
+    (error) => {
+      if (onError) onError(error);
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export function subscribeToLiveMatchById(
+  matchId: string,
+  onData: (match: CricketMatch | null) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const trimmedId = matchId.trim();
+  if (!trimmedId || !/^[a-zA-Z0-9_-]{1,128}$/.test(trimmedId)) {
+    onData(null);
+    return () => {};
+  }
+
+  const path = `matches/${trimmedId}`;
+  return onSnapshot(
+    doc(db, 'matches', trimmedId),
+    (docSnap) => {
+      if (!docSnap.exists()) {
+        onData(null);
+        return;
+      }
+      onData(mapDocToMatch(docSnap.id, docSnap.data() as Record<string, unknown>));
+    },
+    (error) => {
+      if (onError) onError(error);
+      handleFirestoreError(error, OperationType.GET, path);
     }
   );
 }

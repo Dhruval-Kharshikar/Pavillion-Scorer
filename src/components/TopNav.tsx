@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   ArrowLeft,
+  Handshake,
   History,
   Home,
   LogIn,
@@ -20,6 +21,7 @@ export type AppSection =
   | 'history'
   | 'rivalries'
   | 'rivalry_comparison'
+  | 'partnerships'
   | 'scorer';
 
 interface TopNavProps {
@@ -40,6 +42,7 @@ const NAV_ITEMS: { id: Exclude<AppSection, 'scorer' | 'rivalry_comparison'>; lab
   { id: 'start_match', label: 'Start Match', icon: PlusCircle },
   { id: 'history', label: 'Match History', icon: History },
   { id: 'rivalries', label: 'Rivalries', icon: Swords },
+  { id: 'partnerships', label: 'Partnership', icon: Handshake },
 ];
 
 export function TopNav({
@@ -289,35 +292,58 @@ export function TopNav({
                 aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
                 className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-transparent text-white hover:text-blue-100 hover:bg-white/10 transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
-                <span aria-hidden="true" className="relative w-5 h-4 flex items-center justify-center">
-                  <motion.span
+                <svg
+                  aria-hidden="true"
+                  width="20"
+                  height="16"
+                  viewBox="0 0 20 16"
+                  fill="none"
+                  className="overflow-visible shrink-0"
+                >
+                  <motion.rect
+                    x="0"
+                    y="1"
+                    width="20"
+                    height="2"
+                    rx="1"
+                    fill="currentColor"
                     initial={false}
                     animate={{
-                      y: mobileMenuOpen ? 0 : -5.5,
+                      y: mobileMenuOpen ? 6 : 0,
                       rotate: mobileMenuOpen ? 45 : 0,
                     }}
                     transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                    className="absolute left-0 right-0 h-[2px] rounded-full bg-current"
+                    style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
                   />
-                  <motion.span
+                  <motion.rect
+                    x="0"
+                    y="7"
+                    width="20"
+                    height="2"
+                    rx="1"
+                    fill="currentColor"
                     initial={false}
                     animate={{
                       opacity: mobileMenuOpen ? 0 : 1,
-                      scaleX: mobileMenuOpen ? 0 : 1,
                     }}
                     transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                    className="absolute left-0 right-0 h-[2px] rounded-full bg-current"
                   />
-                  <motion.span
+                  <motion.rect
+                    x="0"
+                    y="13"
+                    width="20"
+                    height="2"
+                    rx="1"
+                    fill="currentColor"
                     initial={false}
                     animate={{
-                      y: mobileMenuOpen ? 0 : 5.5,
+                      y: mobileMenuOpen ? -6 : 0,
                       rotate: mobileMenuOpen ? -45 : 0,
                     }}
                     transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                    className="absolute left-0 right-0 h-[2px] rounded-full bg-current"
+                    style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
                   />
-                </span>
+                </svg>
               </button>
             )}
           </div>

@@ -1,8 +1,14 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Globe, Lock } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { CricketMatch, MatchFormat, NewMatchConfig, TossDecision } from '../types/cricket';
+import {
+  CricketMatch,
+  MatchFormat,
+  MatchVisibility,
+  NewMatchConfig,
+  TossDecision,
+} from '../types/cricket';
 import {
   deriveShortCode,
   getKnownTeamsWithShortCodes,
@@ -60,6 +66,7 @@ export function NewMatchSetup({
   const [teamBName, setTeamBName] = useState(initialTeams?.teamB || '');
   const [teamBShort, setTeamBShort] = useState('');
   const [venue, setVenue] = useState('');
+  const [visibility, setVisibility] = useState<MatchVisibility>('public');
   const [tossTeam, setTossTeam] = useState<'A' | 'B'>('A');
   const [tossDecision, setTossDecision] = useState<TossDecision>('bat');
   const [opener1Name, setOpener1Name] = useState('');
@@ -220,6 +227,7 @@ export function NewMatchSetup({
       teamBShort: resolvedShortB,
       tossWinner: tossTeam === 'A' ? resolvedTeamA : resolvedTeamB,
       tossDecision,
+      visibility,
       opener1Name: opener1Name.trim() || 'Opener 1',
       opener2Name: opener2Name.trim() || 'Opener 2',
       openingBowlerName: openingBowlerName.trim() || 'Opening Bowler',
@@ -517,6 +525,66 @@ export function NewMatchSetup({
                             placeholder="e.g. Central Pavilion Ground"
                           />
                         </label>
+                      </div>
+
+                      {/* Match Visibility (Default Public) */}
+                      <div className="pt-1 space-y-2">
+                        <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Match Visibility
+                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setVisibility('public')}
+                            className={`flex items-start gap-2.5 p-3 rounded-xl border text-left transition-colors ${
+                              visibility === 'public'
+                                ? 'bg-blue-50/90 dark:bg-blue-950/60 border-blue-600 dark:border-blue-500 ring-1 ring-blue-600/20'
+                                : 'bg-white dark:bg-[#070E20] border-slate-300 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-700'
+                            }`}
+                          >
+                            <Globe
+                              className={`w-4 h-4 mt-0.5 shrink-0 ${
+                                visibility === 'public'
+                                  ? 'text-blue-600 dark:text-blue-400'
+                                  : 'text-slate-400 dark:text-slate-500'
+                              }`}
+                            />
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-[#0A1D3D] dark:text-white">
+                                Public (Default)
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
+                                Partners can watch &amp; co-score this match on the Partnership page.
+                              </p>
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setVisibility('private')}
+                            className={`flex items-start gap-2.5 p-3 rounded-xl border text-left transition-colors ${
+                              visibility === 'private'
+                                ? 'bg-slate-100 dark:bg-slate-800/80 border-slate-600 dark:border-slate-400 ring-1 ring-slate-500/20'
+                                : 'bg-white dark:bg-[#070E20] border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-600'
+                            }`}
+                          >
+                            <Lock
+                              className={`w-4 h-4 mt-0.5 shrink-0 ${
+                                visibility === 'private'
+                                  ? 'text-slate-800 dark:text-white'
+                                  : 'text-slate-400 dark:text-slate-500'
+                              }`}
+                            />
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-[#0A1D3D] dark:text-white">
+                                Private
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
+                                Only visible to you. Completely hidden from partners.
+                              </p>
+                            </div>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </motion.div>

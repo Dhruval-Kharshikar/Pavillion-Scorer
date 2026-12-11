@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
+  Globe,
+  Handshake,
   History,
+  Lock,
   LogIn,
   PlusCircle,
   Radio,
@@ -62,110 +65,220 @@ const PROBLEM_SOLUTION_ITEMS = [
   },
 ];
 
+type SegmentEase = 'linear' | 'easeOutQuad' | 'easeOutCubic';
+
+interface FlightArcSegment {
+  p0: { x: number; y: number };
+  p1: { x: number; y: number };
+  height: number; // peak vertical aerial lift in SVG units
+  duration: number; // seconds
+  ease: SegmentEase;
+}
+
 interface DeliveryAnimationSpec {
-  duration: number;
-  x: number[];
-  y: number[];
-  scale: number[];
-  times: number[];
+  bowlSegments: FlightArcSegment[];
+  shotSegments: FlightArcSegment[];
+  contactDelay: number;
+  totalDuration: number;
   batRotate: number[];
   batTimes: number[];
-  shotPath: string;
   trailColor: string;
   stopPoint?: { x: number; y: number };
   bouncePoint?: { x: number; y: number; delay: number };
   boundaryHit?: { x: number; y: number; delay: number };
+  bowledImpactDelay?: number;
 }
+
+const BOWL_TO_BAT: FlightArcSegment[] = [
+  { p0: { x: 154, y: 120 }, p1: { x: 182, y: 121 }, height: 3.5, duration: 0.25, ease: 'linear' },
+  { p0: { x: 182, y: 121 }, p1: { x: 198, y: 120 }, height: 2, duration: 0.17, ease: 'linear' },
+];
 
 // True circular ground centered at (180, 120):
 // Boundary rope r = 102 | 30-yard powerplay circle r = 54 | Compact pitch x = 149..211, y = 113..127
 // Left stumps x = 154 | Bat contact x = 198 | Right stumps x = 206
 const DELIVERY_SPECS: Record<ShotOutcome, DeliveryAnimationSpec> = {
   '0': {
-    duration: 1.15,
-    x: [154, 182, 198, 191, 185],
-    y: [120, 121, 120, 121, 121],
-    scale: [0.92, 0.98, 0.96, 0.95, 0.92],
-    times: [0, 0.24, 0.42, 0.72, 1],
-    batRotate: [0, -10, 18, 8, 0],
-    batTimes: [0, 0.28, 0.44, 0.68, 0.95],
-    shotPath: 'M 198 120 Q 192 121 185 121',
-    trailColor: 'stroke-slate-300/80 dark:stroke-slate-300/70',
+    bowlSegments: BOWL_TO_BAT,
+    shotSegments: [
+      { p0: { x: 198, y: 120 }, p1: { x: 185, y: 121 }, height: 1.5, duration: 0.48, ease: 'easeOutCubic' },
+    ],
+    contactDelay: 0.42,
+    totalDuration: 0.9,
+    batRotate: [0, -10, 18, 6, 0],
+    batTimes: [0, 0.3, 0.47, 0.72, 0.96],
+    trailColor: 'stroke-slate-300/85 dark:stroke-slate-300/75',
     stopPoint: { x: 185, y: 121 },
   },
   '1': {
-    duration: 1.4,
-    x: [154, 182, 198, 174, 158, 148],
-    y: [120, 121, 120, 96, 79, 69],
-    scale: [0.92, 0.98, 0.96, 1.04, 0.98, 0.92],
-    times: [0, 0.2, 0.34, 0.58, 0.82, 1],
-    batRotate: [0, -16, 40, 18, 0],
-    batTimes: [0, 0.22, 0.36, 0.62, 0.9],
-    shotPath: 'M 198 120 Q 174 94 148 69',
-    trailColor: 'stroke-sky-300/85',
+    bowlSegments: BOWL_TO_BAT,
+    shotSegments: [
+      { p0: { x: 198, y: 120 }, p1: { x: 148, y: 69 }, height: 5, duration: 0.8, ease: 'easeOutCubic' },
+    ],
+    contactDelay: 0.42,
+    totalDuration: 1.22,
+    batRotate: [0, -16, 40, 16, 0],
+    batTimes: [0, 0.23, 0.35, 0.62, 0.9],
+    trailColor: 'stroke-sky-300/90',
     stopPoint: { x: 148, y: 69 }, // d = 60.2 (just outside r=54 30-yard circle)
   },
   '2': {
-    duration: 1.6,
-    x: [154, 182, 198, 162, 130, 112],
-    y: [120, 121, 120, 148, 174, 187],
-    scale: [0.92, 0.98, 0.96, 1.08, 0.98, 0.92],
-    times: [0, 0.18, 0.3, 0.56, 0.82, 1],
-    batRotate: [0, -22, 52, 22, 0],
-    batTimes: [0, 0.2, 0.32, 0.58, 0.88],
-    shotPath: 'M 198 120 Q 158 152 112 187',
-    trailColor: 'stroke-emerald-200/90',
+    bowlSegments: BOWL_TO_BAT,
+    shotSegments: [
+      { p0: { x: 198, y: 120 }, p1: { x: 112, y: 187 }, height: 8, duration: 0.98, ease: 'easeOutCubic' },
+    ],
+    contactDelay: 0.42,
+    totalDuration: 1.4,
+    batRotate: [0, -22, 52, 20, 0],
+    batTimes: [0, 0.2, 0.3, 0.56, 0.88],
+    trailColor: 'stroke-emerald-200/95',
     stopPoint: { x: 112, y: 187 }, // d = 95.5 (just in front of r=102 boundary)
   },
   '3': {
-    duration: 1.68,
-    x: [154, 182, 198, 156, 118, 96],
-    y: [120, 121, 120, 98, 80, 70],
-    scale: [0.92, 0.98, 0.96, 1.1, 0.98, 0.92],
-    times: [0, 0.17, 0.29, 0.54, 0.82, 1],
-    batRotate: [0, -24, 56, 24, 0],
-    batTimes: [0, 0.19, 0.31, 0.56, 0.86],
-    shotPath: 'M 198 120 Q 148 94 96 70',
-    trailColor: 'stroke-teal-200/90',
+    bowlSegments: BOWL_TO_BAT,
+    shotSegments: [
+      { p0: { x: 198, y: 120 }, p1: { x: 96, y: 70 }, height: 9, duration: 1.05, ease: 'easeOutCubic' },
+    ],
+    contactDelay: 0.42,
+    totalDuration: 1.47,
+    batRotate: [0, -24, 56, 22, 0],
+    batTimes: [0, 0.19, 0.29, 0.54, 0.86],
+    trailColor: 'stroke-teal-200/95',
     stopPoint: { x: 96, y: 70 }, // d = 97.8 (inches in front of r=102 boundary)
   },
   '4': {
-    duration: 1.55,
-    x: [154, 182, 198, 166, 132, 118, 106],
-    y: [120, 121, 120, 86, 68, 57, 49],
-    scale: [0.92, 0.98, 0.96, 1.24, 0.9, 1.08, 0.95],
-    times: [0, 0.18, 0.31, 0.49, 0.65, 0.83, 1],
-    batRotate: [0, -28, 66, 28, 0],
-    batTimes: [0, 0.2, 0.33, 0.58, 0.86],
-    shotPath: 'M 198 120 Q 164 82 132 68 Q 118 56 106 49',
-    trailColor: 'stroke-amber-300/95',
-    bouncePoint: { x: 132, y: 68, delay: 0.99 }, // crisp one bounce in outfield before rope
-    boundaryHit: { x: 106, y: 49, delay: 1.5 }, // d = 102.5 (hits circular boundary rope)
+    bowlSegments: BOWL_TO_BAT,
+    shotSegments: [
+      { p0: { x: 198, y: 120 }, p1: { x: 132, y: 68 }, height: 22, duration: 0.56, ease: 'linear' },
+      { p0: { x: 132, y: 68 }, p1: { x: 106, y: 49 }, height: 7, duration: 0.28, ease: 'easeOutQuad' },
+    ],
+    contactDelay: 0.42,
+    totalDuration: 1.26,
+    batRotate: [0, -28, 66, 26, 0],
+    batTimes: [0, 0.21, 0.34, 0.56, 0.86],
+    trailColor: 'stroke-amber-300',
+    bouncePoint: { x: 132, y: 68, delay: 0.98 }, // exact one bounce in outfield
+    boundaryHit: { x: 106, y: 49, delay: 1.24 }, // d = 102.5 (circular boundary rope)
   },
   '6': {
-    duration: 1.55,
-    x: [154, 182, 198, 144, 104, 72],
-    y: [120, 121, 120, 132, 152, 168],
-    scale: [0.92, 0.98, 0.96, 1.58, 1.32, 0.86],
-    times: [0, 0.18, 0.31, 0.58, 0.82, 1],
-    batRotate: [0, -34, 78, 34, 0],
-    batTimes: [0, 0.2, 0.33, 0.58, 0.88],
-    shotPath: 'M 198 120 Q 134 114 72 168',
+    bowlSegments: BOWL_TO_BAT,
+    shotSegments: [
+      { p0: { x: 198, y: 120 }, p1: { x: 72, y: 168 }, height: 44, duration: 0.96, ease: 'easeOutQuad' },
+    ],
+    contactDelay: 0.42,
+    totalDuration: 1.38,
+    batRotate: [0, -34, 78, 32, 0],
+    batTimes: [0, 0.2, 0.31, 0.56, 0.88],
     trailColor: 'stroke-amber-400',
-    boundaryHit: { x: 89, y: 160, delay: 1.28 }, // clears boundary rope cleanly
+    boundaryHit: { x: 89, y: 160, delay: 1.08 }, // clears boundary rope high in the air
   },
   'W': {
-    duration: 1.15,
-    x: [154, 182, 198, 206, 217, 222],
-    y: [120, 121, 120, 120, 114, 113],
-    scale: [0.92, 0.98, 0.96, 0.96, 0.92, 0.88],
-    times: [0, 0.24, 0.4, 0.48, 0.78, 1],
+    bowlSegments: [
+      { p0: { x: 154, y: 120 }, p1: { x: 182, y: 121 }, height: 3.5, duration: 0.25, ease: 'linear' },
+      { p0: { x: 182, y: 121 }, p1: { x: 206, y: 120 }, height: 2, duration: 0.21, ease: 'linear' },
+    ],
+    shotSegments: [
+      { p0: { x: 206, y: 120 }, p1: { x: 221, y: 113 }, height: 5, duration: 0.42, ease: 'easeOutCubic' },
+    ],
+    contactDelay: 0.42,
+    bowledImpactDelay: 0.46,
+    totalDuration: 0.88,
     batRotate: [0, -20, 32, 10, 0],
-    batTimes: [0, 0.26, 0.48, 0.72, 0.95],
-    shotPath: 'M 154 120 Q 182 122 206 120',
-    trailColor: 'stroke-red-400/90',
+    batTimes: [0, 0.3, 0.52, 0.74, 0.96],
+    trailColor: 'stroke-red-400/95',
   },
 };
+
+function applySegmentEase(t: number, ease: SegmentEase): number {
+  const c = Math.max(0, Math.min(1, t));
+  if (ease === 'easeOutQuad') return 1 - (1 - c) * (1 - c);
+  if (ease === 'easeOutCubic') return 1 - (1 - c) * (1 - c) * (1 - c);
+  return c;
+}
+
+function getArcControlPoint(seg: FlightArcSegment) {
+  return {
+    x: (seg.p0.x + seg.p1.x) / 2,
+    y: (seg.p0.y + seg.p1.y) / 2 - 2 * seg.height,
+  };
+}
+
+// Evaluates a sequence of parabolic arcs at elapsed time t (seconds),
+// returning exact ground shadow coords, exact airborne ball coords, and exact De Casteljau SVG path up to the ball.
+function evaluateArcSequence(segments: FlightArcSegment[], elapsedSec: number) {
+  if (segments.length === 0) {
+    return { gx: 154, gy: 120, bx: 154, by: 120, altitude: 0, pathD: '' };
+  }
+
+  let acc = 0;
+  const parts: string[] = [];
+
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i];
+    const pc = getArcControlPoint(seg);
+
+    if (elapsedSec <= acc) {
+      if (i === 0) {
+        return {
+          gx: seg.p0.x,
+          gy: seg.p0.y,
+          bx: seg.p0.x,
+          by: seg.p0.y,
+          altitude: 0,
+          pathD: '',
+        };
+      }
+      break;
+    }
+
+    if (i === 0) {
+      parts.push(`M ${seg.p0.x.toFixed(2)} ${seg.p0.y.toFixed(2)}`);
+    }
+
+    if (elapsedSec >= acc + seg.duration || seg.duration <= 0) {
+      parts.push(
+        `Q ${pc.x.toFixed(2)} ${pc.y.toFixed(2)} ${seg.p1.x.toFixed(2)} ${seg.p1.y.toFixed(2)}`
+      );
+      acc += seg.duration;
+      if (i === segments.length - 1) {
+        return {
+          gx: seg.p1.x,
+          gy: seg.p1.y,
+          bx: seg.p1.x,
+          by: seg.p1.y,
+          altitude: 0,
+          pathD: parts.join(' '),
+        };
+      }
+    } else {
+      const rawT = (elapsedSec - acc) / seg.duration;
+      const u = applySegmentEase(rawT, seg.ease);
+
+      const gx = seg.p0.x + (seg.p1.x - seg.p0.x) * u;
+      const gy = seg.p0.y + (seg.p1.y - seg.p0.y) * u;
+      const altitude = 4 * seg.height * u * (1 - u);
+      const bx = gx;
+      const by = gy - altitude;
+
+      // Exact De Casteljau prefix control point so the SVG curve terminates dead-center on the airborne ball
+      const q1x = seg.p0.x + (pc.x - seg.p0.x) * u;
+      const q1y = seg.p0.y + (pc.y - seg.p0.y) * u;
+      parts.push(`Q ${q1x.toFixed(2)} ${q1y.toFixed(2)} ${bx.toFixed(2)} ${by.toFixed(2)}`);
+
+      return { gx, gy, bx, by, altitude, pathD: parts.join(' ') };
+    }
+  }
+
+  const last = segments[segments.length - 1];
+  return {
+    gx: last.p1.x,
+    gy: last.p1.y,
+    bx: last.p1.x,
+    by: last.p1.y,
+    altitude: 0,
+    pathD: parts.join(' '),
+  };
+}
 
 function formatPreviewOvers(legalBalls: number): string {
   const completed = Math.floor(legalBalls / 6);
@@ -199,6 +312,11 @@ export function LandingPage({
 
   // Interactive Bento Card Route Preview State
   const [previewRoute, setPreviewRoute] = useState<PreviewRoute>('summary');
+
+  // Direct SVG refs updated in requestAnimationFrame for zero-lag 60/120fps airborne ball + tracking sync
+  const ballGroupRef = useRef<SVGGElement | null>(null);
+  const shadowGroupRef = useRef<SVGGElement | null>(null);
+  const shotTrailRef = useRef<SVGPathElement | null>(null);
 
   const triggerDelivery = (outcome: ShotOutcome, isAuto = false) => {
     if (!isAuto) {
@@ -247,8 +365,72 @@ export function LandingPage({
   }, [prefersReducedMotion, userInteracted]);
 
   const spec = DELIVERY_SPECS[lastShot];
-  const contactDelay = spec.duration * spec.times[2];
-  const bowledImpactDelay = spec.duration * 0.47;
+  const contactDelay = spec.contactDelay;
+  const bowledImpactDelay = spec.bowledImpactDelay ?? 0.46;
+
+  // Unified 60/120fps requestAnimationFrame loop syncing ball, shadow, and exact airborne tracking trail
+  useEffect(() => {
+    const activeSpec = DELIVERY_SPECS[lastShot];
+    const bowlDuration = activeSpec.bowlSegments.reduce((sum, s) => sum + s.duration, 0);
+    const totalDuration = activeSpec.totalDuration;
+
+    const renderFrame = (elapsedSec: number) => {
+      const inBowlPhase = elapsedSec <= bowlDuration;
+      const bowlEval = evaluateArcSequence(
+        activeSpec.bowlSegments,
+        Math.min(elapsedSec, bowlDuration)
+      );
+      const shotEval = inBowlPhase
+        ? null
+        : evaluateArcSequence(activeSpec.shotSegments, elapsedSec - bowlDuration);
+
+      const current = shotEval ?? bowlEval;
+      const ballScale = 0.94 + Math.min(0.68, current.altitude * 0.015);
+      const shadowScale = Math.max(0.52, 1 - current.altitude * 0.01);
+      const shadowOpacity = Math.max(0.14, 0.34 - current.altitude * 0.004);
+
+      if (ballGroupRef.current) {
+        ballGroupRef.current.setAttribute(
+          'transform',
+          `translate(${current.bx.toFixed(2)}, ${current.by.toFixed(2)}) scale(${ballScale.toFixed(3)})`
+        );
+      }
+
+      if (shadowGroupRef.current) {
+        shadowGroupRef.current.setAttribute(
+          'transform',
+          `translate(${current.gx.toFixed(2)}, ${(current.gy + 3.2).toFixed(2)}) scale(${shadowScale.toFixed(3)})`
+        );
+        shadowGroupRef.current.setAttribute('opacity', shadowOpacity.toFixed(3));
+      }
+
+      if (shotTrailRef.current) {
+        shotTrailRef.current.setAttribute('d', lastShot === 'W' || !shotEval ? '' : shotEval.pathD);
+      }
+    };
+
+    if (prefersReducedMotion) {
+      renderFrame(totalDuration);
+      return;
+    }
+
+    let rafId = 0;
+    const startTime = performance.now();
+    renderFrame(0);
+
+    const tick = (now: number) => {
+      const elapsedSec = (now - startTime) / 1000;
+      if (elapsedSec >= totalDuration) {
+        renderFrame(totalDuration);
+        return;
+      }
+      renderFrame(elapsedSec);
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [shotSequenceId, lastShot, prefersReducedMotion]);
 
   const outcomeBanner =
     lastShot === '6'
@@ -283,7 +465,7 @@ export function LandingPage({
             </h1>
 
             <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
-              Pavilion Scorer replaces crumpled paper books and broken chat threads with live ball-by-ball scoring, one-tap undo, read-only spectator sharing, TV-style match summaries, and automatic team rivalries.
+              Pavilion Scorer replaces crumpled paper books and broken chat threads with live ball-by-ball scoring, one-tap undo, repo-style scorer Partnerships with live co-scoring, read-only spectator links, TV-style summaries, and automatic team rivalries.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -456,9 +638,9 @@ export function LandingPage({
                       initial={{ rotate: 0 }}
                       animate={{ rotate: spec.batRotate }}
                       transition={{
-                        duration: prefersReducedMotion ? 0.01 : spec.duration,
+                        duration: prefersReducedMotion ? 0.01 : spec.totalDuration,
                         times: spec.batTimes,
-                        ease: 'easeInOut',
+                        ease: ['easeOut', [0.18, 0.9, 0.32, 1], 'easeOut', 'easeInOut'],
                       }}
                       style={{ transformOrigin: '0px 0px' }}
                     >
@@ -493,22 +675,6 @@ export function LandingPage({
                       />
                     </motion.g>
                   </g>
-
-                  {/* Incoming Delivery Path from Left Stump to Bat */}
-                  <motion.path
-                    key={`bowl-trail-${shotSequenceId}`}
-                    d="M 154 120 Q 182 122 198 120"
-                    fill="none"
-                    className="stroke-white/45"
-                    strokeWidth="1.2"
-                    strokeDasharray="2 2"
-                    initial={{ pathLength: 0, opacity: 0 }}
-                    animate={{ pathLength: 1, opacity: [0, 0.7, 0.25] }}
-                    transition={{
-                      duration: prefersReducedMotion ? 0.01 : contactDelay,
-                      ease: 'linear',
-                    }}
-                  />
 
                   {/* Bat Contact Spark (for all hit shots 0, 1, 2, 3, 4, 6) */}
                   {lastShot !== 'W' && (
@@ -552,23 +718,10 @@ export function LandingPage({
                     </g>
                   )}
 
-                  {/* Animated Ball Trajectory Trail */}
-                  <motion.path
-                    key={`trail-${shotSequenceId}`}
-                    d={spec.shotPath}
-                    fill="none"
-                    className={spec.trailColor}
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeDasharray={lastShot === '6' ? '3 3' : '4 3'}
-                    initial={{ pathLength: 0, opacity: 0 }}
-                    animate={{ pathLength: 1, opacity: [0, 0.9, 0.55] }}
-                    transition={{
-                      duration: prefersReducedMotion ? 0.01 : Math.max(0.45, spec.duration - contactDelay),
-                      delay: prefersReducedMotion ? 0 : lastShot === 'W' ? 0 : contactDelay,
-                      ease: 'easeOut',
-                    }}
-                  />
+                  {/* Ground Shadow Tracking Underneath the Ball */}
+                  <g ref={shadowGroupRef} transform="translate(154, 123.2)" opacity="0.34">
+                    <ellipse cx="0" cy="0" rx="3.8" ry="1.6" className="fill-black" />
+                  </g>
 
                   {/* One-Bounce Turf Ripple Marker for Boundary (4) */}
                   {spec.bouncePoint && (
@@ -645,27 +798,25 @@ export function LandingPage({
                         animate={{ scale: [0.6, 1.6], opacity: [0, 0.9, 0] }}
                         transition={{
                           duration: prefersReducedMotion ? 0.01 : 0.4,
-                          delay: prefersReducedMotion ? 0 : spec.duration - 0.12,
+                          delay: prefersReducedMotion ? 0 : spec.totalDuration - 0.12,
                         }}
                       />
                     </g>
                   )}
 
+                  {/* Airborne Ball-Tracking Trail (Sticks Directly Behind the Flying Ball in Mid-Air) */}
+                  <path
+                    ref={shotTrailRef}
+                    d=""
+                    fill="none"
+                    className={spec.trailColor}
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    strokeDasharray={lastShot === '6' ? '3 3' : '4 3'}
+                  />
+
                   {/* Animated Crimson Cricket Ball */}
-                  <motion.g
-                    key={`ball-${shotSequenceId}`}
-                    initial={{ x: spec.x[0], y: spec.y[0], scale: spec.scale[0] }}
-                    animate={{
-                      x: spec.x,
-                      y: spec.y,
-                      scale: spec.scale,
-                    }}
-                    transition={{
-                      duration: prefersReducedMotion ? 0.01 : spec.duration,
-                      times: spec.times,
-                      ease: 'easeInOut',
-                    }}
-                  >
+                  <g ref={ballGroupRef} transform="translate(154, 120) scale(0.94)">
                     <circle
                       r="4.4"
                       className="fill-red-600 dark:fill-red-500 stroke-white/95"
@@ -677,7 +828,7 @@ export function LandingPage({
                       className="stroke-amber-100"
                       strokeWidth="0.85"
                     />
-                  </motion.g>
+                  </g>
                 </svg>
 
                 <AnimatePresence mode="wait">
@@ -840,7 +991,7 @@ export function LandingPage({
             </h2>
           </div>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-sm">
-            Explore broadcast match summaries, dedicated over insights, head-to-head rivalries, and full-squad roster memory.
+            Explore real-time Partnerships with live co-scoring, Public/Private match controls, broadcast summaries, over insights, and head-to-head rivalries.
           </p>
         </div>
 
@@ -1081,6 +1232,66 @@ export function LandingPage({
               </div>
             </div>
           </motion.div>
+
+          {/* Bento 5 (Full 3 cols): Partnership Hub, Live Co-Scoring & Public/Private Matches */}
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.28, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="lg:col-span-3 bg-white dark:bg-[#0A1735] border border-blue-200/80 dark:border-blue-900/50 rounded-2xl p-5 sm:p-6 shadow-xs"
+          >
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+              <div className="lg:col-span-7 space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <Handshake className="w-5 h-5 text-blue-600 dark:text-sky-400 shrink-0" />
+                  <h3 className="font-display text-lg sm:text-xl font-bold text-[#0A1D3D] dark:text-white">
+                    Partnership Hub, Live Co-Scoring &amp; Public / Private Matches
+                  </h3>
+                </div>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Share your personal Partnership invite code or link so trusted collaborators can join—just like adding a collaborator to a repository. Click any connected partner on the Partnership page to view their public Dashboard, watch their Match History, and co-score their live public matches ball-by-ball in real time. Every match defaults to Public, while Private matches remain strictly hidden from all partners.
+                </p>
+              </div>
+
+              <div className="lg:col-span-5 p-4 rounded-xl bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-7 h-7 rounded-lg bg-blue-600 text-white font-display text-xs font-bold flex items-center justify-center shrink-0">
+                      RK
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#0A1D3D] dark:text-white truncate">
+                        Rohan Kulkarni
+                      </p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                        Dashboard · Live Matches · History
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[10px] font-bold whitespace-nowrap shrink-0">
+                    Score Live
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="font-mono font-bold text-blue-700 dark:text-sky-300">
+                    Invite: PAV-7K3M9X
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-semibold">
+                      <Globe className="w-3 h-3" />
+                      <span>Public</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 text-[10px] font-semibold">
+                      <Lock className="w-3 h-3" />
+                      <span>Private</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </motion.div>
         </div>
       </section>
 
@@ -1092,7 +1303,7 @@ export function LandingPage({
               Launch your match in 20 seconds or sign in to save your season.
             </h2>
             <p className="text-xs sm:text-sm text-blue-100 leading-relaxed">
-              Start scoring immediately as a guest, or sign in with Google to unlock full Match History, custom Rivalries, and public Live Sharing links.
+              Start scoring immediately as a guest, or sign in with Google to unlock Partnership co-scoring, full Match History, custom Rivalries, and public Live Sharing links.
             </p>
           </div>
 
@@ -1119,7 +1330,7 @@ export function LandingPage({
           <span className="font-display font-semibold text-[#0A1D3D] dark:text-slate-200">
             Pavilion Scorer
           </span>
-          <span>Ball-by-ball cricket scoring · Live spectator links · Match archives &amp; rivalries</span>
+          <span>Ball-by-ball cricket scoring · Partnership co-scoring · Live spectator links · Archives &amp; rivalries</span>
         </footer>
       </section>
     </div>

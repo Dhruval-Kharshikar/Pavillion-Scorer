@@ -135,6 +135,11 @@
           "type": "boolean",
           "description": "Whether the match is publicly readable in spectator read-only mode via a direct match link."
         },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "private"],
+          "description": "Match visibility for partners. Defaults to public; private matches are strictly hidden from partners."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -214,6 +219,141 @@
         }
       },
       "required": ["ownerId", "name", "teamA", "teamB", "description", "createdAt", "updatedAt"]
+    },
+    "PartnerInvite": {
+      "title": "PartnerInvite",
+      "description": "Shareable repository-style invite code owned by a user to let partners join.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$",
+          "description": "Invite code matching the document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the invite host."
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Public display name of the invite host (non-PII)."
+        },
+        "ownerPhotoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional profile avatar URL of the invite host."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether new partners can currently join using this invite code."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when invite was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when invite was last updated."
+        }
+      },
+      "required": ["code", "ownerId", "ownerName", "ownerPhotoURL", "isActive", "createdAt", "updatedAt"]
+    },
+    "Partnership": {
+      "title": "Partnership",
+      "description": "Active mutual collaboration link between two scorers enabling public match viewing and live co-scoring.",
+      "type": "object",
+      "properties": {
+        "memberIds": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Sorted 2-element list of member Firebase Auth UIDs [user1Id, user2Id]."
+        },
+        "user1Id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Lexicographically smaller member UID."
+        },
+        "user1Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of user1."
+        },
+        "user1PhotoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Avatar URL of user1."
+        },
+        "user2Id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Lexicographically larger member UID."
+        },
+        "user2Name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of user2."
+        },
+        "user2PhotoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Avatar URL of user2."
+        },
+        "initiatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the user who redeemed the invite code."
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the user whose invite code was redeemed."
+        },
+        "inviteCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32,
+          "description": "Active invite code used to authorize creation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when partnership was established."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when partnership was last updated."
+        }
+      },
+      "required": [
+        "memberIds",
+        "user1Id",
+        "user1Name",
+        "user1PhotoURL",
+        "user2Id",
+        "user2Name",
+        "user2PhotoURL",
+        "initiatedBy",
+        "hostUid",
+        "inviteCode",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -223,11 +363,19 @@
     },
     "/matches/{matchId}": {
       "schema": { "$ref": "#/entities/CricketMatch" },
-      "description": "Cricket matches scored and owned by authenticated users."
+      "description": "Cricket matches scored and owned by authenticated users, with optional public partner access."
     },
     "/rivalries/{rivalryId}": {
       "schema": { "$ref": "#/entities/Rivalry" },
       "description": "Private head-to-head rivalries managed by authenticated users."
+    },
+    "/partnerInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/PartnerInvite" },
+      "description": "Active invite codes allowing another authenticated scorer to establish a partnership."
+    },
+    "/partnerships/{pairId}": {
+      "schema": { "$ref": "#/entities/Partnership" },
+      "description": "Mutual scorer partnerships keyed deterministically by sorted UIDs (uid1_uid2)."
     }
   }
 }

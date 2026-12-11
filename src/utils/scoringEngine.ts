@@ -7,6 +7,7 @@ import {
   ExtraType,
   FallOfWicket,
   InningsData,
+  MatchVisibility,
   NewMatchConfig,
   Rivalry,
 } from '../types/cricket';
@@ -156,6 +157,7 @@ export function createNewMatch(config: NewMatchConfig, ownerId: string): Cricket
     resultText: `${battingFirst} won toss & chose to ${config.tossDecision === 'bat' ? 'bat' : 'bowl'}`,
     innings1,
     innings2: null,
+    visibility: config.visibility === 'private' ? 'private' : 'public',
     createdAtMs: now,
     updatedAtMs: now,
   };
@@ -668,6 +670,7 @@ export interface EditMatchDetailsInput {
   teamBName: string;
   teamBShort: string;
   oversLimit: number;
+  visibility?: MatchVisibility;
   strikerName?: string;
   nonStrikerName?: string;
   bowlerName?: string;
@@ -779,6 +782,7 @@ export function updateMatchDetails(
     tossWinner: remapTeam(match.tossWinner),
     innings1: nextInn1,
     innings2: nextInn2,
+    ...(input.visibility ? { visibility: input.visibility } : {}),
     updatedAtMs: Date.now(),
   };
 

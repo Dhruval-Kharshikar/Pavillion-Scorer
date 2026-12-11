@@ -1,7 +1,7 @@
 import { useEffect, useState, FormEvent } from 'react';
-import { X } from 'lucide-react';
+import { Globe, Lock, X } from 'lucide-react';
 import { motion } from 'motion/react';
-import { CricketMatch } from '../types/cricket';
+import { CricketMatch, MatchVisibility } from '../types/cricket';
 import {
   deriveShortCode,
   EditMatchDetailsInput,
@@ -47,6 +47,9 @@ export function EditMatchModal({
   const [teamBName, setTeamBName] = useState(match.teamBName);
   const [teamBShort, setTeamBShort] = useState(match.teamBShort);
   const [oversLimit, setOversLimit] = useState(String(match.oversLimit));
+  const [visibility, setVisibility] = useState<MatchVisibility>(
+    match.visibility === 'private' ? 'private' : 'public'
+  );
   const [strikerName, setStrikerName] = useState(currentStriker?.name || '');
   const [nonStrikerName, setNonStrikerName] = useState(
     currentNonStriker?.name || ''
@@ -72,6 +75,7 @@ export function EditMatchModal({
     setTeamBName(match.teamBName);
     setTeamBShort(match.teamBShort);
     setOversLimit(String(match.oversLimit));
+    setVisibility(match.visibility === 'private' ? 'private' : 'public');
     setStrikerName(str?.name || '');
     setNonStrikerName(nonStr?.name || '');
     setBowlerName(bwl?.name || '');
@@ -124,6 +128,7 @@ export function EditMatchModal({
         deriveShortCode(teamBName) ||
         match.teamBShort,
       oversLimit: parsedOvers,
+      visibility,
       strikerName: strikerName.trim(),
       nonStrikerName: nonStrikerName.trim(),
       bowlerName: bowlerName.trim(),
@@ -245,6 +250,44 @@ export function EditMatchModal({
                 className="mt-1 w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-[#070E20] text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
               />
             </label>
+          </div>
+
+          {/* Match Visibility */}
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+            <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Match Visibility
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setVisibility('public')}
+                className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  visibility === 'public'
+                    ? 'bg-blue-600 text-white border-blue-600 dark:bg-blue-700 dark:border-blue-600'
+                    : 'bg-white dark:bg-[#070E20] text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>Public</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibility('private')}
+                className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  visibility === 'private'
+                    ? 'bg-slate-800 text-white border-slate-800 dark:bg-slate-200 dark:text-slate-950 dark:border-slate-200'
+                    : 'bg-white dark:bg-[#070E20] text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Private</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {visibility === 'public'
+                ? 'Visible to your connected partners on the Partnership page.'
+                : 'Hidden from all partners. Only visible to you.'}
+            </p>
           </div>
 
           {/* Current Batsmen & Bowler */}

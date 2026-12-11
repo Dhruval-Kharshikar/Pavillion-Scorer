@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import { ArrowLeft, Pencil, PlusCircle, Share2, ShieldAlert, Trash2, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  Globe,
+  Handshake,
+  Lock,
+  Pencil,
+  PlusCircle,
+  Share2,
+  ShieldAlert,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { AuthGateModal } from './components/AuthGateModal';
 import { EditMatchModal } from './components/EditMatchModal';
@@ -13,6 +24,7 @@ import { MatchHistoryView } from './components/MatchHistoryView';
 import { MatchInsightsTab } from './components/MatchInsightsTab';
 import { MatchSummaryTab } from './components/MatchSummaryTab';
 import { NewMatchSetup } from './components/NewMatchSetup';
+import { PartnershipsView } from './components/PartnershipsView';
 import { RivalriesView } from './components/RivalriesView';
 import { RivalryComparisonView } from './components/RivalryComparisonView';
 import { ScorecardTab } from './components/ScorecardTab';
@@ -20,6 +32,7 @@ import { ShareMatchModal } from './components/ShareMatchModal';
 import { AppSection, TopNav } from './components/TopNav';
 import { auth, googleProvider } from './services/firebase';
 import {
+  backfillOwnerMatchesVisibility,
   createMatchInFirestore,
   createRivalryInFirestore,
   deleteMatchFromFirestore,
@@ -27,13 +40,26 @@ import {
   getMatchCloudState,
   migrateMatchInFirestore,
   setMatchSharingInFirestore,
+  setMatchVisibilityInFirestore,
+  subscribeToLiveMatchById,
   subscribeToSharedMatch,
   subscribeToUserMatches,
   subscribeToUserRivalries,
   syncUserProfile,
   updateMatchInFirestore,
 } from './services/matchService';
-import { CricketMatch, InningsData, NewMatchConfig, Rivalry } from './types/cricket';
+import {
+  PartnerProfileSummary,
+  subscribeToUserPartnerships,
+} from './services/partnershipService';
+import {
+  CricketMatch,
+  InningsData,
+  MatchVisibility,
+  NewMatchConfig,
+  Partnership,
+  Rivalry,
+} from './types/cricket';
 import {
   applyBallToMatch,
   computeLiveResultText,
@@ -75,13 +101,21 @@ function getComparisonRivalryIdFromUrl(): string | null {
   return raw && raw.trim() ? raw.trim() : null;
 }
 
+function getPartnerInviteCodeFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('partner');
+  return raw && raw.trim() ? raw.trim().toUpperCase() : null;
+}
+
 const SECTION_ORDER: Record<AppSection, number> = {
   home: 0,
   start_match: 1,
   history: 2,
   rivalries: 3,
   rivalry_comparison: 4,
-  scorer: 5,
+  partnerships: 5,
+  scorer: 6,
 };
 
 const SCORING_TAB_ORDER: Record<ScoringTab, number> = {
@@ -158,9 +192,16 @@ export default function App() {
     getSpectatorMatchIdFromUrl() ? null : getComparisonRivalryIdFromUrl()
   );
 
+  const [pendingPartnerCode, setPendingPartnerCode] = useState<string | null>(() =>
+    getSpectatorMatchIdFromUrl() ? null : getPartnerInviteCodeFromUrl()
+  );
+
   const [activeSection, setActiveSection] = useState<AppSection>(() => {
     if (!getSpectatorMatchIdFromUrl() && getComparisonRivalryIdFromUrl()) {
       return 'rivalry_comparison';
+    }
+    if (!getSpectatorMatchIdFromUrl() && getPartnerInviteCodeFromUrl()) {
+      return 'partnerships';
     }
     return 'home';
   });
@@ -442,6 +483,10 @@ export default function App() {
   });
   const [rivalriesLoading, setRivalriesLoading] = useState(false);
   const [rivalriesError, setRivalriesError] = useState<string | null>(null);
+  const [partnerships, setPartnerships] = useState<Partnership[]>([]);
+  const [partnershipsLoading, setPartnershipsLoading] = useState(false);
+  const [partnershipsError, setPartnershipsError] = useState<string | null>(null);
+  const [selectedPartner, setSelectedPartner] = useState<PartnerProfileSummary | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   const activeMatchRef = useRef<CricketMatch | null>(activeMatch);
@@ -450,6 +495,8 @@ export default function App() {
   const lockedCloudIdsRef = useRef<Set<string>>(new Set());
   const legacyMismatchIdsRef = useRef<Set<string>>(new Set());
   const historyLoadedRef = useRef(false);
+  const backfilledOwnerUidRef = useRef<string | null>(null);
+  const lastLocalScoreMutationMsRef = useRef<number>(0);
   const writeQueueRef = useRef<Map<string, Promise<void>>>(new Map());
   const saveTimerRef = useRef<number | null>(null);
 
@@ -561,6 +608,10 @@ export default function App() {
         setMatchesHistory([]);
         setHistoryError(null);
         setRivalriesError(null);
+        setPartnerships([]);
+        setPartnershipsError(null);
+        setSelectedPartner(null);
+        backfilledOwnerUidRef.current = null;
         cloudMatchIdsRef.current.clear();
         pendingCreatedIdsRef.current.clear();
         lockedCloudIdsRef.current.clear();
@@ -790,15 +841,111 @@ export default function App() {
     return unsub;
   }, [spectatorMatchId]);
 
-  // Persist guest match locally when signed out
+  // Real-time Partnerships subscription & one-time match visibility backfill
+  useEffect(() => {
+    if (!authReady || !user) return;
+    setPartnershipsLoading(true);
+    setPartnershipsError(null);
+
+    if (backfilledOwnerUidRef.current !== user.uid) {
+      backfilledOwnerUidRef.current = user.uid;
+      void backfillOwnerMatchesVisibility(user.uid);
+    }
+
+    const unsub = subscribeToUserPartnerships(
+      user.uid,
+      (items) => {
+        setPartnerships(items);
+        setPartnershipsError(null);
+        setPartnershipsLoading(false);
+      },
+      () => {
+        setPartnershipsLoading(false);
+        setPartnershipsError('Unable to load your partnerships right now.');
+      }
+    );
+    return unsub;
+  }, [authReady, user]);
+
+  // Real-time live match sync (keeps owner and co-scoring partners synced ball-by-ball)
+  const activeCloudMatchId =
+    activeSection === 'scorer' && user && activeMatch && activeMatch.ownerId !== 'local'
+      ? activeMatch.id
+      : null;
+
+  useEffect(() => {
+    if (!activeCloudMatchId || !user) return;
+    const unsub = subscribeToLiveMatchById(
+      activeCloudMatchId,
+      (remoteMatch) => {
+        if (!remoteMatch) {
+          if (
+            activeMatchRef.current &&
+            activeMatchRef.current.ownerId !== 'local' &&
+            activeMatchRef.current.ownerId !== user.uid
+          ) {
+            lockedCloudIdsRef.current.add(activeCloudMatchId);
+            setSyncNotice('This partner match is no longer available.');
+          }
+          return;
+        }
+
+        const isRecentlyMutatedLocally =
+          saveTimerRef.current !== null ||
+          Date.now() - lastLocalScoreMutationMsRef.current < 1600;
+
+        setActiveMatch((prev) => {
+          if (!prev || prev.id !== remoteMatch.id) return prev;
+          if (remoteMatch.status === 'completed') {
+            lockedCloudIdsRef.current.add(remoteMatch.id);
+            activeMatchRef.current = remoteMatch;
+            return remoteMatch;
+          }
+          if (isRecentlyMutatedLocally) return prev;
+
+          const sameState =
+            prev.updatedAtMs === remoteMatch.updatedAtMs &&
+            prev.status === remoteMatch.status &&
+            prev.currentInnings === remoteMatch.currentInnings &&
+            prev.resultText === remoteMatch.resultText &&
+            prev.visibility === remoteMatch.visibility &&
+            prev.isShared === remoteMatch.isShared &&
+            prev.innings1.balls.length === remoteMatch.innings1.balls.length &&
+            (prev.innings2?.balls.length ?? -1) === (remoteMatch.innings2?.balls.length ?? -1);
+          if (sameState) return prev;
+
+          activeMatchRef.current = remoteMatch;
+          return remoteMatch;
+        });
+      },
+      () => {
+        if (
+          activeMatchRef.current &&
+          activeMatchRef.current.ownerId !== 'local' &&
+          activeMatchRef.current.ownerId !== user.uid
+        ) {
+          lockedCloudIdsRef.current.add(activeCloudMatchId);
+          setSyncNotice(
+            'Live co-scoring access ended. This match may now be Private or the partnership was removed.'
+          );
+        }
+      }
+    );
+    return unsub;
+  }, [activeCloudMatchId, user]);
+
+  // Persist guest match locally when signed out (never cache a partner's match locally)
   useEffect(() => {
     if (!activeMatch) return;
+    if (user && activeMatch.ownerId !== 'local' && activeMatch.ownerId !== user.uid) {
+      return;
+    }
     try {
       localStorage.setItem(LOCAL_MATCH_STORAGE_KEY, JSON.stringify(activeMatch));
     } catch {
       // Ignore storage quota errors
     }
-  }, [activeMatch]);
+  }, [activeMatch, user]);
 
   // Serialized cloud save helper (prevents out-of-order writes and post-completion writes)
   const persistMatchToCloud = useCallback(
@@ -807,11 +954,21 @@ export default function App() {
       if (lockedCloudIdsRef.current.has(matchToSave.id)) return;
 
       const isCompleting = matchToSave.status === 'completed';
+      const isPartnerMatch =
+        matchToSave.ownerId !== 'local' && matchToSave.ownerId !== user.uid;
 
       const executeSave = async () => {
         const runWrite = async () => {
           if (lockedCloudIdsRef.current.has(matchToSave.id)) return;
           try {
+            if (isPartnerMatch) {
+              await updateMatchInFirestore(matchToSave, isCompleting, false);
+              if (isCompleting) {
+                lockedCloudIdsRef.current.add(matchToSave.id);
+              }
+              setSyncNotice(null);
+              return;
+            }
             if (legacyMismatchIdsRef.current.has(matchToSave.id)) {
               const replacementId = makeId('match');
               const migrated = await migrateMatchInFirestore(
@@ -894,6 +1051,17 @@ export default function App() {
             setSyncNotice(null);
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
+            if (isPartnerMatch) {
+              if (msg.includes('Missing or insufficient permissions')) {
+                lockedCloudIdsRef.current.add(matchToSave.id);
+                setSyncNotice(
+                  'Unable to co-score this match. It may be Private, already completed, or the partnership ended.'
+                );
+              } else {
+                setSyncNotice('Could not sync latest ball to partner match.');
+              }
+              return;
+            }
             const isNotFound =
               msg.includes('No document to update') || msg.includes('not-found');
 
@@ -1135,6 +1303,7 @@ export default function App() {
     if (!prev) return;
     const next = updater(prev);
     if (prev === next) return;
+    lastLocalScoreMutationMsRef.current = Date.now();
     activeMatchRef.current = next;
     setActiveMatch(next);
     if (prev.status !== 'completed' && next.status === 'completed') {
@@ -1143,7 +1312,8 @@ export default function App() {
       setCompletionModalOpen(true);
     }
     if (user) {
-      if (next.status === 'completed') {
+      const isOwnMatch = next.ownerId === 'local' || next.ownerId === user.uid;
+      if (next.status === 'completed' && isOwnMatch) {
         setMatchesHistory((prevHist) =>
           [next, ...prevHist.filter((m) => m.id !== next.id)].sort(
             (a, b) => b.updatedAtMs - a.updatedAtMs
@@ -1153,7 +1323,7 @@ export default function App() {
       void persistMatchToCloud(
         next,
         immediate || next.status === 'completed',
-        includeMetadata
+        isOwnMatch ? includeMetadata : false
       );
     }
   };
@@ -1372,22 +1542,32 @@ export default function App() {
   };
 
   const handleCompletionContinue = () => {
+    const completed = activeMatchRef.current;
+    const wasPartnerMatch = Boolean(
+      completed && user && completed.ownerId !== 'local' && completed.ownerId !== user.uid
+    );
     clearCompletedLiveMatch();
-    navigateSection('home');
+    navigateSection(wasPartnerMatch ? 'partnerships' : 'home');
   };
 
   const handleCompletionViewScorecard = () => {
     const completed = activeMatchRef.current;
+    const wasPartnerMatch = Boolean(
+      completed && user && completed.ownerId !== 'local' && completed.ownerId !== user.uid
+    );
     clearCompletedLiveMatch();
     if (completed) {
-      archivedReturnRef.current = { section: 'history', scrollY: 0 };
+      archivedReturnRef.current = {
+        section: wasPartnerMatch ? 'partnerships' : 'history',
+        scrollY: 0,
+      };
       pendingScrollTargetRef.current = 0;
       setArchivedTab('summary');
       setArchivedTabDirection(-1);
       setViewingArchivedMatch(completed);
       navigateSection('history', { preserveArchivedMatch: true });
     } else {
-      navigateSection('history');
+      navigateSection(wasPartnerMatch ? 'partnerships' : 'history');
     }
   };
 
@@ -1497,10 +1677,58 @@ export default function App() {
     }
   };
 
+  const handleToggleMatchVisibility = async (
+    targetMatch: CricketMatch,
+    nextVisibility: MatchVisibility
+  ) => {
+    if (user && targetMatch.ownerId !== 'local' && targetMatch.ownerId !== user.uid) {
+      return;
+    }
+
+    const applyLocalVisibility = (id: string) => {
+      setActiveMatch((prev) => {
+        if (!prev || prev.id !== id) return prev;
+        const updated: CricketMatch = { ...prev, visibility: nextVisibility };
+        activeMatchRef.current = updated;
+        return updated;
+      });
+      setViewingArchivedMatch((prev) =>
+        prev && prev.id === id ? { ...prev, visibility: nextVisibility } : prev
+      );
+      setMatchesHistory((prev) =>
+        prev.map((m) => (m.id === id ? { ...m, visibility: nextVisibility } : m))
+      );
+    };
+
+    applyLocalVisibility(targetMatch.id);
+
+    if (!user) return;
+    try {
+      let resolvedId = targetMatch.id;
+      const wasActiveMatch = activeMatchRef.current?.id === targetMatch.id;
+      const pendingWrite = writeQueueRef.current.get(targetMatch.id);
+      if (pendingWrite) {
+        await pendingWrite;
+      }
+      if (!cloudMatchIdsRef.current.has(targetMatch.id)) {
+        await persistMatchToCloud({ ...targetMatch, visibility: nextVisibility }, true);
+        if (wasActiveMatch && activeMatchRef.current) {
+          resolvedId = activeMatchRef.current.id;
+        }
+      }
+      await setMatchVisibilityInFirestore(resolvedId, nextVisibility);
+      applyLocalVisibility(resolvedId);
+    } catch (err) {
+      console.error('Update match visibility failed:', err);
+      setSyncNotice('Unable to update match visibility right now. Please try again.');
+    }
+  };
+
   const liveMatches = [
     ...matchesHistory.filter((m) => m.status === 'in_progress'),
     ...(activeMatch &&
     activeMatch.status === 'in_progress' &&
+    (!user || activeMatch.ownerId === 'local' || activeMatch.ownerId === user.uid) &&
     !matchesHistory.some((m) => m.id === activeMatch.id)
       ? [activeMatch]
       : []),
@@ -1560,6 +1788,12 @@ export default function App() {
   };
 
   const activeLiveMatch = activeMatch;
+  const isPartnerActiveMatch = Boolean(
+    activeLiveMatch &&
+      user &&
+      activeLiveMatch.ownerId !== 'local' &&
+      activeLiveMatch.ownerId !== user.uid
+  );
   const isSpectatorMode = Boolean(spectatorMatchId);
 
   const shareableMap = new Map<string, CricketMatch>();
@@ -1597,7 +1831,12 @@ export default function App() {
           isSpectatorMode={isSpectatorMode}
           onToggleTheme={toggleTheme}
           onExitSpectator={exitSpectatorView}
-          onNavigate={(next) => navigateSection(next)}
+          onNavigate={(next) => {
+            if (next === 'partnerships') {
+              setSelectedPartner(null);
+            }
+            navigateSection(next);
+          }}
           onOpenAuth={() => handleOpenAuth('login')}
           onSignOut={handleSignOut}
         />
@@ -1869,6 +2108,7 @@ export default function App() {
                     onViewScorecard={handleOpenHistoryMatch}
                     onDeleteMatch={handleDeleteHistoryMatch}
                     onShareMatch={handleOpenMatchShare}
+                    onToggleVisibility={handleToggleMatchVisibility}
                     onViewAllHistory={() => navigateSection('history')}
                     onViewRivalries={() => navigateSection('rivalries')}
                     onOpenAuth={handleOpenAuth}
@@ -1939,6 +2179,36 @@ export default function App() {
               </motion.div>
             )}
 
+            {!isSpectatorMode && activeSection === 'partnerships' && (
+              <motion.div
+                key="section-partnerships"
+                initial={{ opacity: 0, x: sectionDirection * 28 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -sectionDirection * 28 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <PartnershipsView
+                  user={user}
+                  partnerships={partnerships}
+                  partnershipsLoading={partnershipsLoading}
+                  partnershipsError={partnershipsError}
+                  selectedPartner={selectedPartner}
+                  initialInviteCode={pendingPartnerCode}
+                  onConsumeInitialInviteCode={() => {
+                    setPendingPartnerCode(null);
+                    if (typeof window !== 'undefined' && getPartnerInviteCodeFromUrl()) {
+                      window.history.replaceState({}, '', window.location.pathname);
+                    }
+                  }}
+                  onSelectPartner={setSelectedPartner}
+                  onCoScoreMatch={handleOpenScorerMatch}
+                  onViewCompletedMatch={handleOpenHistoryMatch}
+                  onOpenAuth={handleOpenAuth}
+                  onBack={handleGoBack}
+                />
+              </motion.div>
+            )}
+
             {!isSpectatorMode && activeSection === 'history' && (
               <motion.div
                 key="section-history"
@@ -1961,15 +2231,53 @@ export default function App() {
                           >
                             <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
                           </button>
-                          <button
-                            type="button"
-                            aria-label={`Share ${viewingArchivedMatch.title}`}
-                            title={viewingArchivedMatch.isShared ? 'Public link active — Share match' : 'Share match'}
-                            onClick={() => handleOpenMatchShare(viewingArchivedMatch)}
-                            className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
-                          >
-                            <Share2 className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
-                          </button>
+                          {(!user ||
+                            viewingArchivedMatch.ownerId === 'local' ||
+                            viewingArchivedMatch.ownerId === user.uid) && (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleToggleMatchVisibility(
+                                    viewingArchivedMatch,
+                                    viewingArchivedMatch.visibility === 'private'
+                                      ? 'public'
+                                      : 'private'
+                                  )
+                                }
+                                title={
+                                  viewingArchivedMatch.visibility === 'private'
+                                    ? 'Private match (hidden from partners) — Click to make Public'
+                                    : 'Public match (visible to partners) — Click to make Private'
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors ${
+                                  viewingArchivedMatch.visibility === 'private'
+                                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700'
+                                    : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 dark:text-blue-300 dark:border-blue-800/80'
+                                }`}
+                              >
+                                {viewingArchivedMatch.visibility === 'private' ? (
+                                  <Lock className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Globe className="w-3.5 h-3.5" />
+                                )}
+                                <span>
+                                  {viewingArchivedMatch.visibility === 'private'
+                                    ? 'Private'
+                                    : 'Public'}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Share ${viewingArchivedMatch.title}`}
+                                title={viewingArchivedMatch.isShared ? 'Public link active — Share match' : 'Share match'}
+                                onClick={() => handleOpenMatchShare(viewingArchivedMatch)}
+                                className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
+                              >
+                                <Share2 className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                              </button>
+                            </div>
+                          )}
                         </div>
 
                         <div className="min-w-0">
@@ -2101,6 +2409,7 @@ export default function App() {
                     onOpenMatch={handleOpenHistoryMatch}
                     onDeleteMatch={handleDeleteHistoryMatch}
                     onShareMatch={handleOpenMatchShare}
+                    onToggleVisibility={handleToggleMatchVisibility}
                     onNewMatch={() => {
                       setInitialNewMatchTeams(null);
                       navigateSection('start_match');
@@ -2175,6 +2484,7 @@ export default function App() {
                     onOpenMatch={handleOpenScorerMatch}
                     onDeleteMatch={handleDeleteHistoryMatch}
                     onShareMatch={handleOpenMatchShare}
+                    onToggleVisibility={handleToggleMatchVisibility}
                   />
                 ) : (
                   <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 sm:p-10 text-center">
@@ -2232,25 +2542,62 @@ export default function App() {
                         <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
                       </button>
                       <div className="flex items-center gap-1.5 sm:gap-2">
-                        {activeLiveMatch.status !== 'completed' && (
-                          <button
-                            type="button"
-                            onClick={() => setEditModalOpen(true)}
-                            className="px-2.5 py-1 sm:px-3 sm:py-1.5 bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-[#0A1D3D] border border-slate-200 hover:border-blue-300 dark:bg-white/10 dark:hover:bg-blue-500/25 dark:text-white dark:hover:text-blue-100 dark:border-white/15 dark:hover:border-blue-400/40 text-[11px] sm:text-xs font-medium rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                            <span>Edit Match</span>
-                          </button>
+                        {isPartnerActiveMatch ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-400/30 text-[11px] sm:text-xs font-semibold whitespace-nowrap">
+                            <Handshake className="w-3.5 h-3.5 shrink-0" />
+                            <span>Co-Scoring Partner&apos;s Match</span>
+                          </span>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleToggleMatchVisibility(
+                                  activeLiveMatch,
+                                  activeLiveMatch.visibility === 'private' ? 'public' : 'private'
+                                )
+                              }
+                              title={
+                                activeLiveMatch.visibility === 'private'
+                                  ? 'Private match (hidden from partners) — Click to make Public'
+                                  : 'Public match (visible to partners) — Click to make Private'
+                              }
+                              className={`px-2.5 py-1 sm:px-3 sm:py-1.5 border text-[11px] sm:text-xs font-semibold rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                                activeLiveMatch.visibility === 'private'
+                                  ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700'
+                                  : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 dark:text-blue-200 dark:border-blue-700/60'
+                              }`}
+                            >
+                              {activeLiveMatch.visibility === 'private' ? (
+                                <Lock className="w-3.5 h-3.5" />
+                              ) : (
+                                <Globe className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {activeLiveMatch.visibility === 'private' ? 'Private' : 'Public'}
+                              </span>
+                            </button>
+                            {activeLiveMatch.status !== 'completed' && (
+                              <button
+                                type="button"
+                                onClick={() => setEditModalOpen(true)}
+                                className="px-2.5 py-1 sm:px-3 sm:py-1.5 bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-[#0A1D3D] border border-slate-200 hover:border-blue-300 dark:bg-white/10 dark:hover:bg-blue-500/25 dark:text-white dark:hover:text-blue-100 dark:border-white/15 dark:hover:border-blue-400/40 text-[11px] sm:text-xs font-medium rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span>Edit Match</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              aria-label={`Share ${activeLiveMatch.title}`}
+                              title={activeLiveMatch.isShared ? 'Public link active — Share live match' : 'Share live match'}
+                              onClick={() => handleOpenMatchShare(activeLiveMatch)}
+                              className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
+                            >
+                              <Share2 className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                            </button>
+                          </>
                         )}
-                        <button
-                          type="button"
-                          aria-label={`Share ${activeLiveMatch.title}`}
-                          title={activeLiveMatch.isShared ? 'Public link active — Share live match' : 'Share live match'}
-                          onClick={() => handleOpenMatchShare(activeLiveMatch)}
-                          className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
-                        >
-                          <Share2 className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
-                        </button>
                       </div>
                     </div>
 
@@ -2320,39 +2667,40 @@ export default function App() {
                               Finish Match
                             </button>
 
-                            {confirmDeleteActive ? (
-                              <div className="flex items-center gap-1">
+                            {!isPartnerActiveMatch &&
+                              (confirmDeleteActive ? (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={isDeletingActive}
+                                    onClick={async () => {
+                                      setIsDeletingActive(true);
+                                      await handleDeleteHistoryMatch(activeLiveMatch.id);
+                                      setIsDeletingActive(false);
+                                    }}
+                                    className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white text-[10px] sm:text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
+                                  >
+                                    {isDeletingActive ? 'Deleting...' : 'Confirm Delete'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isDeletingActive}
+                                    onClick={() => setConfirmDeleteActive(false)}
+                                    className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-white/10 dark:hover:bg-white/20 dark:text-white dark:border-white/15 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors whitespace-nowrap"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
                                 <button
                                   type="button"
-                                  disabled={isDeletingActive}
-                                  onClick={async () => {
-                                    setIsDeletingActive(true);
-                                    await handleDeleteHistoryMatch(activeLiveMatch.id);
-                                    setIsDeletingActive(false);
-                                  }}
-                                  className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white text-[10px] sm:text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
+                                  onClick={() => setConfirmDeleteActive(true)}
+                                  className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 dark:bg-red-500/15 dark:hover:bg-red-500/25 dark:text-red-200 dark:hover:text-white dark:border-red-400/30 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors inline-flex items-center gap-1 whitespace-nowrap"
                                 >
-                                  {isDeletingActive ? 'Deleting...' : 'Confirm Delete'}
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Delete Match</span>
                                 </button>
-                                <button
-                                  type="button"
-                                  disabled={isDeletingActive}
-                                  onClick={() => setConfirmDeleteActive(false)}
-                                  className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-white/10 dark:hover:bg-white/20 dark:text-white dark:border-white/15 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors whitespace-nowrap"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteActive(true)}
-                                className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 dark:bg-red-500/15 dark:hover:bg-red-500/25 dark:text-red-200 dark:hover:text-white dark:border-red-400/30 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors inline-flex items-center gap-1 whitespace-nowrap"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                <span>Delete Match</span>
-                              </button>
-                            )}
+                              ))}
                           </>
                         )}
                       </div>
@@ -2464,7 +2812,7 @@ export default function App() {
           onSwitchMode={(m) => setAuthModalMode(m)}
         />
 
-        {activeLiveMatch && activeLiveMatch.status !== 'completed' && (
+        {activeLiveMatch && !isPartnerActiveMatch && activeLiveMatch.status !== 'completed' && (
           <EditMatchModal
             isOpen={editModalOpen}
             match={activeLiveMatch}
