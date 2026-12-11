@@ -66,64 +66,64 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
 
   return (
     <div className="w-full space-y-4">
-      {/* Innings Switcher with Sliding Active Pill (left & right margin applied to toggle only) */}
+      {/* Innings Switcher with Sliding Active Pill (compact width, left/right margins) */}
       {match.innings2 && (
-        <div className="max-w-7xl mx-auto px-3 sm:px-6">
+        <div className="w-full md:max-w-7xl md:mx-auto px-3 md:px-6">
           <div
             role="tablist"
             aria-label="Innings Scorecard Views"
-            className="w-full flex items-center gap-1 p-1 bg-blue-50/90 dark:bg-blue-950/70 border border-blue-200/70 dark:border-blue-900/50 rounded-xl"
+            className="w-fit max-w-full flex items-center gap-1 p-1 bg-blue-50/90 dark:bg-blue-950/70 border border-blue-200/70 dark:border-blue-900/50 rounded-xl"
           >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={selectedInnings === 1}
-            onClick={() => {
-              cancelEdit();
-              setSelectedInnings(1);
-            }}
-            className={`relative flex-1 min-w-0 min-h-[40px] px-3 sm:px-5 py-2 text-[11px] sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
-              selectedInnings === 1
-                ? 'text-blue-700 dark:text-white'
-                : 'text-slate-600 dark:text-slate-300 hover:text-blue-900 dark:hover:text-white'
-            }`}
-          >
-            {selectedInnings === 1 && (
-              <motion.span
-                layoutId="innings-switch-pill"
-                transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                className="absolute inset-0 bg-white dark:bg-blue-700 rounded-lg shadow-sm border border-blue-200/80 dark:border-transparent"
-              />
-            )}
-            <span className="relative z-10 block truncate">
-              {match.innings1.battingTeam} | {match.innings1.runs}/{match.innings1.wickets}
-            </span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={selectedInnings === 2}
-            onClick={() => {
-              cancelEdit();
-              setSelectedInnings(2);
-            }}
-            className={`relative flex-1 min-w-0 min-h-[40px] px-3 sm:px-5 py-2 text-[11px] sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
-              selectedInnings === 2
-                ? 'text-blue-700 dark:text-white'
-                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            {selectedInnings === 2 && (
-              <motion.span
-                layoutId="innings-switch-pill"
-                transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                className="absolute inset-0 bg-white dark:bg-blue-700 rounded-lg shadow-sm border border-slate-200/80 dark:border-transparent"
-              />
-            )}
-            <span className="relative z-10 block truncate">
-              {match.innings2.battingTeam} | {match.innings2.runs}/{match.innings2.wickets}
-            </span>
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedInnings === 1}
+              onClick={() => {
+                cancelEdit();
+                setSelectedInnings(1);
+              }}
+              className={`relative min-w-0 min-h-[38px] px-3 sm:px-4 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                selectedInnings === 1
+                  ? 'text-blue-700 dark:text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-blue-900 dark:hover:text-white'
+              }`}
+            >
+              {selectedInnings === 1 && (
+                <motion.span
+                  layoutId="innings-switch-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                  className="absolute inset-0 bg-white dark:bg-blue-700 rounded-lg shadow-sm border border-blue-200/80 dark:border-transparent"
+                />
+              )}
+              <span className="relative z-10 block truncate">
+                {match.innings1.battingTeam} | {match.innings1.runs}/{match.innings1.wickets}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedInnings === 2}
+              onClick={() => {
+                cancelEdit();
+                setSelectedInnings(2);
+              }}
+              className={`relative min-w-0 min-h-[38px] px-3 sm:px-4 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                selectedInnings === 2
+                  ? 'text-blue-700 dark:text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              {selectedInnings === 2 && (
+                <motion.span
+                  layoutId="innings-switch-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                  className="absolute inset-0 bg-white dark:bg-blue-700 rounded-lg shadow-sm border border-slate-200/80 dark:border-transparent"
+                />
+              )}
+              <span className="relative z-10 block truncate">
+                {match.innings2.battingTeam} | {match.innings2.runs}/{match.innings2.wickets}
+              </span>
+            </button>
           </div>
         </div>
       )}
@@ -135,10 +135,11 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -slideDirection * 24 }}
           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          className="space-y-0"
+          className="w-full md:max-w-7xl md:mx-auto md:px-6"
         >
+          <div className="w-full space-y-0 overflow-hidden md:rounded-2xl md:border md:border-blue-200/80 dark:md:border-blue-900/50 md:shadow-xs">
           {/* Batting Scorecard Table */}
-          <section className="w-full bg-white dark:bg-[#0A1735] border-t border-b-0 border-x-0 border-blue-200/80 dark:border-blue-900/50 rounded-none overflow-hidden shadow-xs">
+          <section className="w-full bg-white dark:bg-[#0A1735] border-t md:border-t-0 border-b-0 border-x-0 border-blue-200/80 dark:border-blue-900/50 rounded-none overflow-hidden shadow-xs md:shadow-none">
             <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-sky-200/80 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white flex flex-wrap items-baseline justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
@@ -290,8 +291,8 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
           {/* Bowling Scorecard Table — NB and WD columns removed */}
           <section
             className={`w-full bg-white dark:bg-[#0A1735] border-t border-x-0 ${
-              innings.fallOfWickets.length > 0 ? 'border-b-0' : 'border-b'
-            } border-blue-200/80 dark:border-blue-900/50 rounded-none overflow-hidden shadow-xs`}
+              innings.fallOfWickets.length > 0 ? 'border-b-0' : 'border-b md:border-b-0'
+            } border-blue-200/80 dark:border-blue-900/50 rounded-none overflow-hidden shadow-xs md:shadow-none`}
           >
             <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-sky-200/80 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white">
               <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
@@ -394,7 +395,7 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
 
           {/* Fall of Wickets Table */}
           {innings.fallOfWickets.length > 0 && (
-            <section className="w-full bg-white dark:bg-[#0A1735] border-y border-x-0 border-blue-200/80 dark:border-blue-900/50 rounded-none overflow-hidden shadow-xs">
+            <section className="w-full bg-white dark:bg-[#0A1735] border-y md:border-b-0 border-x-0 border-blue-200/80 dark:border-blue-900/50 rounded-none overflow-hidden shadow-xs md:shadow-none">
               <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-sky-200/80 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white">
                 <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
                   Fall of Wickets
@@ -426,7 +427,7 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
               </table>
             </section>
           )}
-
+          </div>
         </motion.div>
       </AnimatePresence>
     </div>

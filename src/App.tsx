@@ -5,6 +5,7 @@ import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { AuthGateModal } from './components/AuthGateModal';
 import { EditMatchModal } from './components/EditMatchModal';
 import { HomeDashboard } from './components/HomeDashboard';
+import { LandingPage } from './components/LandingPage';
 import { LiveScoreTab } from './components/LiveScoreTab';
 import { MatchCardList } from './components/MatchCardList';
 import { MatchCompletedModal } from './components/MatchCompletedModal';
@@ -1823,30 +1824,56 @@ export default function App() {
 
             {!isSpectatorMode && activeSection === 'home' && (
               <motion.div
-                key="section-home"
+                key={`section-home-${authReady ? (user ? 'user' : 'guest') : 'loading'}`}
                 initial={{ opacity: 0, x: sectionDirection * 28 }}
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -sectionDirection * 28 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               >
-                <HomeDashboard
-                  user={user}
-                  liveMatches={liveMatches}
-                  completedMatches={completedMatches}
-                  loading={historyLoading}
-                  error={historyError}
-                  onStartMatch={() => {
-                    setInitialNewMatchTeams(null);
-                    navigateSection('start_match');
-                  }}
-                  onContinueMatch={handleOpenScorerMatch}
-                  onViewScorecard={handleOpenHistoryMatch}
-                  onDeleteMatch={handleDeleteHistoryMatch}
-                  onShareMatch={handleOpenMatchShare}
-                  onViewAllHistory={() => navigateSection('history')}
-                  onViewRivalries={() => navigateSection('rivalries')}
-                  onOpenAuth={handleOpenAuth}
-                />
+                {!authReady ? (
+                  <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-6 sm:py-10 space-y-6">
+                    <div className="h-44 bg-white/80 dark:bg-[#0B152C] border border-blue-200/70 dark:border-slate-800 rounded-2xl animate-pulse" />
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                      {[1, 2, 3, 4].map((n) => (
+                        <div
+                          key={n}
+                          className="h-24 bg-white/80 dark:bg-[#0B152C] border border-blue-200/70 dark:border-slate-800 rounded-2xl animate-pulse"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : !user ? (
+                  <LandingPage
+                    liveMatches={liveMatches}
+                    onStartMatch={() => {
+                      setInitialNewMatchTeams(null);
+                      navigateSection('start_match');
+                    }}
+                    onContinueMatch={handleOpenScorerMatch}
+                    onDeleteMatch={handleDeleteHistoryMatch}
+                    onShareMatch={handleOpenMatchShare}
+                    onOpenAuth={handleOpenAuth}
+                  />
+                ) : (
+                  <HomeDashboard
+                    user={user}
+                    liveMatches={liveMatches}
+                    completedMatches={completedMatches}
+                    loading={historyLoading}
+                    error={historyError}
+                    onStartMatch={() => {
+                      setInitialNewMatchTeams(null);
+                      navigateSection('start_match');
+                    }}
+                    onContinueMatch={handleOpenScorerMatch}
+                    onViewScorecard={handleOpenHistoryMatch}
+                    onDeleteMatch={handleDeleteHistoryMatch}
+                    onShareMatch={handleOpenMatchShare}
+                    onViewAllHistory={() => navigateSection('history')}
+                    onViewRivalries={() => navigateSection('rivalries')}
+                    onOpenAuth={handleOpenAuth}
+                  />
+                )}
               </motion.div>
             )}
 

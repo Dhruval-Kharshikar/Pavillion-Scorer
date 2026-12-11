@@ -6,13 +6,11 @@ import {
   Home,
   LogIn,
   LogOut,
-  Menu,
   Moon,
   PlusCircle,
   Sun,
   Swords,
   User as UserIcon,
-  X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 
@@ -206,7 +204,7 @@ export function TopNav({
               title={
                 theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
               }
-              className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#0A1D3D] dark:text-slate-100 hover:bg-blue-100 hover:text-[#0A1D3D] dark:hover:bg-blue-900/70 dark:hover:text-blue-100 transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+              className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-transparent text-white hover:text-blue-100 hover:bg-white/10 transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               {theme === 'dark' ? (
                 <Sun className="w-4 h-4 shrink-0" />
@@ -233,12 +231,12 @@ export function TopNav({
                 type="button"
                 onClick={onSignOut}
                 title={`Signed in as ${user.email || user.displayName} — Click to sign out`}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium text-[#0A1D3D] dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 hover:text-[#0A1D3D] dark:hover:bg-blue-900/70 dark:hover:text-blue-100 rounded-xl transition-colors whitespace-nowrap shrink-0 min-h-[40px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 dark:bg-amber-400 dark:hover:bg-amber-300 rounded-xl shadow-md transition-colors whitespace-nowrap shrink-0 min-h-[40px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
                 <span className="max-w-[140px] truncate">
                   {user.displayName || user.email?.split('@')[0] || 'Account'}
                 </span>
-                <LogOut className="w-4 h-4 opacity-70 shrink-0" />
+                <LogOut className="w-4 h-4 text-slate-950/80 shrink-0" />
               </button>
             ) : (
               <button
@@ -263,7 +261,7 @@ export function TopNav({
               title={
                 theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
               }
-              className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#0A1D3D] dark:text-slate-100 hover:bg-blue-100 hover:text-[#0A1D3D] dark:hover:bg-blue-900/70 dark:hover:text-blue-100 transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-transparent text-white hover:text-blue-100 hover:bg-white/10 transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               {theme === 'dark' ? (
                 <Sun className="w-4 h-4 shrink-0" />
@@ -289,13 +287,37 @@ export function TopNav({
                 aria-expanded={mobileMenuOpen}
                 aria-controls="mobile-navigation-drawer"
                 aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-                className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#0A1D3D] dark:text-slate-100 hover:bg-blue-100 hover:text-[#0A1D3D] dark:hover:bg-blue-900/70 dark:hover:text-blue-100 transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-transparent text-white hover:text-blue-100 hover:bg-white/10 transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
-                {mobileMenuOpen ? (
-                  <X className="w-5 h-5 shrink-0" />
-                ) : (
-                  <Menu className="w-5 h-5 shrink-0" />
-                )}
+                <span aria-hidden="true" className="relative w-5 h-4 flex items-center justify-center">
+                  <motion.span
+                    initial={false}
+                    animate={{
+                      y: mobileMenuOpen ? 0 : -5.5,
+                      rotate: mobileMenuOpen ? 45 : 0,
+                    }}
+                    transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                    className="absolute left-0 right-0 h-[2px] rounded-full bg-current"
+                  />
+                  <motion.span
+                    initial={false}
+                    animate={{
+                      opacity: mobileMenuOpen ? 0 : 1,
+                      scaleX: mobileMenuOpen ? 0 : 1,
+                    }}
+                    transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                    className="absolute left-0 right-0 h-[2px] rounded-full bg-current"
+                  />
+                  <motion.span
+                    initial={false}
+                    animate={{
+                      y: mobileMenuOpen ? 0 : 5.5,
+                      rotate: mobileMenuOpen ? -45 : 0,
+                    }}
+                    transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                    className="absolute left-0 right-0 h-[2px] rounded-full bg-current"
+                  />
+                </span>
               </button>
             )}
           </div>

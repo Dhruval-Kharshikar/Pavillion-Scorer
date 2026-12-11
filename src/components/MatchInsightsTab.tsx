@@ -27,13 +27,13 @@ export function MatchInsightsTab({ match }: MatchInsightsTabProps) {
 
   return (
     <div className="w-full space-y-4">
-      {/* Innings Switcher with Sliding Active Pill (left & right margin applied to toggle only) */}
+      {/* Innings Switcher with Sliding Active Pill (compact width, left/right margins) */}
       {match.innings2 && (
-        <div className="max-w-7xl mx-auto px-3 sm:px-6">
+        <div className="w-full md:max-w-7xl md:mx-auto px-3 md:px-6">
           <div
             role="tablist"
             aria-label="Innings Insights Views"
-            className="w-full flex items-center gap-1 p-1 bg-blue-50/90 dark:bg-blue-950/70 border border-blue-200/70 dark:border-blue-900/50 rounded-xl"
+            className="w-fit max-w-full flex items-center gap-1 p-1 bg-blue-50/90 dark:bg-blue-950/70 border border-blue-200/70 dark:border-blue-900/50 rounded-xl"
           >
             <button
               type="button"
@@ -43,7 +43,7 @@ export function MatchInsightsTab({ match }: MatchInsightsTabProps) {
                 setVisibleOversLimit(INITIAL_VISIBLE_OVERS);
                 setSelectedInnings(1);
               }}
-              className={`relative flex-1 min-w-0 min-h-[40px] px-3 sm:px-5 py-2 text-[11px] sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+              className={`relative min-w-0 min-h-[38px] px-3 sm:px-4 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                 selectedInnings === 1
                   ? 'text-blue-700 dark:text-white'
                   : 'text-slate-600 dark:text-slate-300 hover:text-blue-900 dark:hover:text-white'
@@ -68,7 +68,7 @@ export function MatchInsightsTab({ match }: MatchInsightsTabProps) {
                 setVisibleOversLimit(INITIAL_VISIBLE_OVERS);
                 setSelectedInnings(2);
               }}
-              className={`relative flex-1 min-w-0 min-h-[40px] px-3 sm:px-5 py-2 text-[11px] sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+              className={`relative min-w-0 min-h-[38px] px-3 sm:px-4 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                 selectedInnings === 2
                   ? 'text-blue-700 dark:text-white'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -96,10 +96,11 @@ export function MatchInsightsTab({ match }: MatchInsightsTabProps) {
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -slideDirection * 24 }}
           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          className="space-y-0"
+          className="w-full md:max-w-7xl md:mx-auto md:px-6"
         >
+          <div className="w-full space-y-0 overflow-hidden md:rounded-2xl md:border md:border-slate-200 dark:md:border-slate-800 md:shadow-sm">
           {/* Over-by-Over Log Section */}
-          <section className="w-full bg-white dark:bg-[#0B152C] border-t border-b-0 border-x-0 border-slate-200 dark:border-slate-800 rounded-none overflow-hidden shadow-sm">
+          <section className="w-full bg-white dark:bg-[#0B152C] border-t md:border-t-0 border-b-0 border-x-0 border-slate-200 dark:border-slate-800 rounded-none overflow-hidden shadow-sm md:shadow-none">
             <div className="px-4 sm:px-5 py-3.5 bg-sky-200/80 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white flex items-center justify-between">
               <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
                 Over-by-Over Log
@@ -194,7 +195,7 @@ export function MatchInsightsTab({ match }: MatchInsightsTabProps) {
           </section>
 
           {/* Innings Extras & Summary */}
-          <section className="w-full bg-white dark:bg-[#0B152C] border-y border-x-0 border-slate-200 dark:border-slate-800 rounded-none overflow-hidden shadow-sm">
+          <section className="w-full bg-white dark:bg-[#0B152C] border-y md:border-b-0 border-x-0 border-slate-200 dark:border-slate-800 rounded-none overflow-hidden shadow-sm md:shadow-none">
             <div className="px-4 sm:px-5 py-3.5 bg-sky-200/80 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white">
               <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
                 Innings Extras &amp; Summary
@@ -227,6 +228,7 @@ export function MatchInsightsTab({ match }: MatchInsightsTabProps) {
               </div>
             </div>
           </section>
+          </div>
         </motion.div>
       </AnimatePresence>
     </div>
