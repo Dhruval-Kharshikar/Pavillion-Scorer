@@ -3,7 +3,7 @@ import { User } from 'firebase/auth';
 import { Check, Copy, Eye, Globe, Lock, LogIn, Share2, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { CricketMatch } from '../types/cricket';
-import { formatOvers } from '../utils/scoringEngine';
+import { formatOvers, formatScore } from '../utils/scoringEngine';
 
 interface ShareMatchModalProps {
   isOpen: boolean;
@@ -24,9 +24,9 @@ export function buildLiveShareUrl(matchId: string): string {
 }
 
 function buildMatchShareMessage(match: CricketMatch, shareUrl: string): string {
-  const inn1 = `${match.innings1.battingTeam} ${match.innings1.runs}/${match.innings1.wickets} (${formatOvers(match.innings1.legalBalls)} ov)`;
+  const inn1 = `${match.innings1.battingTeam} ${formatScore(match.innings1.runs, match.innings1.wickets)} (${formatOvers(match.innings1.legalBalls)} ov)`;
   const inn2 = match.innings2
-    ? ` vs ${match.innings2.battingTeam} ${match.innings2.runs}/${match.innings2.wickets} (${formatOvers(match.innings2.legalBalls)} ov)`
+    ? ` vs ${match.innings2.battingTeam} ${formatScore(match.innings2.runs, match.innings2.wickets)} (${formatOvers(match.innings2.legalBalls)} ov)`
     : '';
   const summary = match.resultText ? `${match.resultText}` : `${inn1}${inn2}`;
   return `${match.title} — ${summary}\nView live score & scorecard: ${shareUrl}`;

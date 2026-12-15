@@ -62,29 +62,36 @@ service cloud.firestore {
       allow update: if signedIn() && validId(matchId)
         && request.resource.data.ownerId == resource.data.ownerId
         && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.updatedAt == request.time
         && isValidVisibility(request.resource.data)
         && (
-          // Tier 1: Match Owner
+          // Tier 1A: Match Owner toggling visibility/sharing only (preserves updatedAt)
           (
             resource.data.ownerId == request.auth.uid
-            && (
-              (
-                resource.data.status != 'completed'
-                && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool)
-              )
-              || (
-                resource.data.status == 'completed'
-                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isShared', 'visibility', 'updatedAt'])
-                && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool)
-              )
-            )
+            && request.resource.data.updatedAt == resource.data.updatedAt
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isShared', 'visibility'])
+            && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool)
+          )
+          // Tier 1B: Match Owner updating active match scoring/metadata (requires server timestamp)
+          || (
+            resource.data.ownerId == request.auth.uid
+            && resource.data.status != 'completed'
+            && request.resource.data.updatedAt == request.time
+            && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool)
+          )
+          // Tier 1C: Match Owner toggling visibility/sharing on completed match with server timestamp
+          || (
+            resource.data.ownerId == request.auth.uid
+            && resource.data.status == 'completed'
+            && request.resource.data.updatedAt == request.time
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isShared', 'visibility', 'updatedAt'])
+            && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool)
           )
           // Tier 2: Verified Active Partner co-scoring a public live match
           || (
             isPartnerOf(resource.data.ownerId)
             && isPublicMatch(resource.data)
             && resource.data.status != 'completed'
+            && request.resource.data.updatedAt == request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'currentInnings',
               'resultText',

@@ -66,7 +66,7 @@ export function MatchHistoryView({
       .filter((m) => {
         if (formatFilter !== 'all' && m.format !== formatFilter) return false;
 
-        const matchTime = m.updatedAtMs || m.createdAtMs;
+        const matchTime = m.createdAtMs || m.updatedAtMs;
         if (dateFilter === '7days' && matchTime < sevenDaysAgo) return false;
         if (dateFilter === '30days' && matchTime < thirtyDaysAgo) return false;
         if (dateFilter === 'this_year' && matchTime < startOfYear) return false;
@@ -83,8 +83,8 @@ export function MatchHistoryView({
         );
       })
       .sort((a, b) => {
-        const timeA = a.updatedAtMs || a.createdAtMs;
-        const timeB = b.updatedAtMs || b.createdAtMs;
+        const timeA = a.createdAtMs || a.updatedAtMs;
+        const timeB = b.createdAtMs || b.updatedAtMs;
         return sortOrder === 'newest' ? timeB - timeA : timeA - timeB;
       });
   }, [completedMatches, formatFilter, dateFilter, searchTerm, sortOrder]);

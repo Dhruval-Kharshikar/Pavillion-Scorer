@@ -23,6 +23,14 @@ export function formatOvers(legalBalls: number): string {
   return `${overs}.${balls}`;
 }
 
+export function formatScore(
+  runs: number,
+  wickets: number,
+  separator: '/' | '-' = '/'
+): string {
+  return wickets >= 10 ? String(runs) : `${runs}${separator}${wickets}`;
+}
+
 export function calcRunRate(runs: number, legalBalls: number): string {
   if (legalBalls === 0) return '0.00';
   return ((runs / legalBalls) * 6).toFixed(2);
@@ -182,6 +190,10 @@ function buildDismissalText(
       return `hit wicket b ${bowlerName}`;
     case 'run_out':
       return fielder ? `run out (${fielder})` : 'run out';
+    case 'retired_hurt':
+      return 'retired hurt';
+    case 'retired_out':
+      return 'retired out';
     default:
       return `b ${bowlerName}`;
   }
@@ -230,7 +242,20 @@ export function recomputeInningsFromBalls(
 
   for (const ball of innings.balls) {
     const batter = battersMap.get(ball.strikerId);
+    const nonStrikerBatter = battersMap.get(ball.nonStrikerId);
     const bowler = bowlersMap.get(ball.bowlerId);
+
+    // If a retired-hurt batter returns to the crease on a subsequent delivery, mark them not out again
+    if (batter && !batter.isOut && batter.dismissalText === 'retired hurt') {
+      batter.dismissalText = 'not out';
+    }
+    if (nonStrikerBatter && !nonStrikerBatter.isOut && nonStrikerBatter.dismissalText === 'retired hurt') {
+      nonStrikerBatter.dismissalText = 'not out';
+    }
+
+    const isRetirementBall =
+      Boolean(ball.isWicket) &&
+      (ball.dismissalType === 'retired_hurt' || ball.dismissalType === 'retired_out');
 
     runs += ball.totalRuns;
 
@@ -261,18 +286,18 @@ export function recomputeInningsFromBalls(
       extras.legByes += ball.extraRuns;
       if (batter) batter.balls += 1;
     } else {
-      if (batter) {
+      if (batter && !isRetirementBall) {
         batter.balls += 1;
         batter.runs += ball.batsmanRuns;
         if (ball.batsmanRuns === 4) batter.fours += 1;
         if (ball.batsmanRuns === 6) batter.sixes += 1;
       }
-      if (bowler) {
+      if (bowler && !isRetirementBall) {
         bowler.runs += ball.batsmanRuns;
       }
     }
 
-    if (ball.isLegal) {
+    if (ball.isLegal && !isRetirementBall) {
       legalBalls += 1;
       if (bowler) {
         bowler.legalBalls += 1;
@@ -286,34 +311,46 @@ export function recomputeInningsFromBalls(
       legalBalls: 0,
       runs: 0,
     };
-    if (ball.isLegal) prevOver.legalBalls += 1;
+    if (ball.isLegal && !isRetirementBall) prevOver.legalBalls += 1;
     if (ball.extraType === 'wide') prevOver.runs += ball.extraRuns;
     else if (ball.extraType === 'noball') prevOver.runs += 1 + ball.batsmanRuns;
-    else if (ball.extraType === 'none') prevOver.runs += ball.batsmanRuns;
+    else if (ball.extraType === 'none' && !isRetirementBall) prevOver.runs += ball.batsmanRuns;
     overBowlerRuns.set(overKey, prevOver);
 
     if (ball.isWicket) {
-      wickets += 1;
       const outId = ball.dismissedBatterId || ball.strikerId;
       const outBatter = battersMap.get(outId);
       const bowlerName = bowler?.name || 'Bowler';
-      if (outBatter) {
-        outBatter.isOut = true;
-        outBatter.dismissalText = buildDismissalText(
-          ball.dismissalType || 'bowled',
-          bowlerName,
-          ball.fielderName
-        );
+
+      if (ball.dismissalType === 'retired_hurt') {
+        if (outBatter) {
+          outBatter.isOut = false;
+          outBatter.dismissalText = 'retired hurt';
+        }
+      } else {
+        wickets += 1;
+        if (outBatter) {
+          outBatter.isOut = true;
+          outBatter.dismissalText = buildDismissalText(
+            ball.dismissalType || 'bowled',
+            bowlerName,
+            ball.fielderName
+          );
+        }
+        if (
+          bowler &&
+          ball.dismissalType !== 'run_out' &&
+          ball.dismissalType !== 'retired_out'
+        ) {
+          bowler.wickets += 1;
+        }
+        fallOfWickets.push({
+          wicketNumber: wickets,
+          score: runs,
+          overDisplay: formatOvers(legalBalls),
+          batterName: outBatter?.name || 'Batter',
+        });
       }
-      if (bowler && ball.dismissalType !== 'run_out') {
-        bowler.wickets += 1;
-      }
-      fallOfWickets.push({
-        wicketNumber: wickets,
-        score: runs,
-        overDisplay: formatOvers(legalBalls),
-        batterName: outBatter?.name || 'Batter',
-      });
     }
   }
 
@@ -353,8 +390,10 @@ export interface RecordBallInput {
 }
 
 export function buildBallLabel(input: RecordBallInput): string {
-  const { batsmanRuns, extraType, extraRuns = 0, isWicket } = input;
+  const { batsmanRuns, extraType, extraRuns = 0, isWicket, dismissalType } = input;
   if (isWicket) {
+    if (dismissalType === 'retired_hurt') return 'RH';
+    if (dismissalType === 'retired_out') return 'RO';
     const total = batsmanRuns + extraRuns;
     if (extraType === 'wide') return extraRuns > 1 ? `W+${extraRuns}wd` : 'W+wd';
     if (extraType === 'noball') return batsmanRuns > 0 ? `W+${batsmanRuns}nb` : 'W+nb';
@@ -379,19 +418,28 @@ export function applyBallToMatch(match: CricketMatch, input: RecordBallInput): C
     return match;
   }
 
-  const isLegal = input.extraType === 'none' || input.extraType === 'bye' || input.extraType === 'legbye';
+  const isRetirement =
+    Boolean(input.isWicket) &&
+    (input.dismissalType === 'retired_hurt' || input.dismissalType === 'retired_out');
+  const effectiveExtraType: ExtraType = isRetirement ? 'none' : input.extraType;
+  const isLegal =
+    !isRetirement &&
+    (effectiveExtraType === 'none' || effectiveExtraType === 'bye' || effectiveExtraType === 'legbye');
   const currentOverNumber = Math.floor(activeInnings.legalBalls / 6);
   const currentBallInOver = (activeInnings.legalBalls % 6) + (isLegal ? 1 : 0);
 
   let extraRuns = input.extraRuns ?? 0;
   let batsmanRuns = input.batsmanRuns;
 
-  if (input.extraType === 'wide') {
+  if (isRetirement) {
+    batsmanRuns = 0;
+    extraRuns = 0;
+  } else if (effectiveExtraType === 'wide') {
     batsmanRuns = 0;
     extraRuns = Math.max(1, extraRuns || 1);
-  } else if (input.extraType === 'noball') {
+  } else if (effectiveExtraType === 'noball') {
     extraRuns = Math.max(1, extraRuns || 1);
-  } else if (input.extraType === 'bye' || input.extraType === 'legbye') {
+  } else if (effectiveExtraType === 'bye' || effectiveExtraType === 'legbye') {
     batsmanRuns = 0;
     extraRuns = input.isWicket ? Math.max(0, extraRuns) : Math.max(1, extraRuns || 1);
   } else {
@@ -404,7 +452,7 @@ export function applyBallToMatch(match: CricketMatch, input: RecordBallInput): C
     overNumber: currentOverNumber,
     ballInOver: currentBallInOver,
     batsmanRuns,
-    extraType: input.extraType,
+    extraType: effectiveExtraType,
     extraRuns,
     totalRuns,
     isLegal,
@@ -413,13 +461,13 @@ export function applyBallToMatch(match: CricketMatch, input: RecordBallInput): C
     ...(input.isWicket && input.dismissedBatterId
       ? { dismissedBatterId: input.dismissedBatterId }
       : {}),
-    ...(input.isWicket && input.fielderName?.trim()
+    ...(input.isWicket && !isRetirement && input.fielderName?.trim()
       ? { fielderName: input.fielderName.trim().slice(0, 40) }
       : {}),
     strikerId: activeInnings.strikerId,
     nonStrikerId: activeInnings.nonStrikerId,
     bowlerId: activeInnings.bowlerId,
-    label: buildBallLabel({ ...input, batsmanRuns, extraRuns }),
+    label: buildBallLabel({ ...input, extraType: effectiveExtraType, batsmanRuns, extraRuns }),
   };
 
   const nextBalls = [...activeInnings.balls, ballEvent];
@@ -531,9 +579,9 @@ export function computeLiveResultText(match: CricketMatch): string {
   if (match.currentInnings === 1) {
     const inn1 = match.innings1;
     if (inn1.isCompleted) {
-      return `${inn1.battingTeam} ${inn1.runs}/${inn1.wickets} (${formatOvers(inn1.legalBalls)} ov) | Target ${inn1.runs + 1}`;
+      return `${inn1.battingTeam} ${formatScore(inn1.runs, inn1.wickets)} (${formatOvers(inn1.legalBalls)} ov) | Target ${inn1.runs + 1}`;
     }
-    return `${inn1.battingTeam} ${inn1.runs}/${inn1.wickets} (${formatOvers(inn1.legalBalls)}/${match.oversLimit} ov)`;
+    return `${inn1.battingTeam} ${formatScore(inn1.runs, inn1.wickets)} (${formatOvers(inn1.legalBalls)}/${match.oversLimit} ov)`;
   }
 
   const inn1 = match.innings1;
@@ -579,29 +627,103 @@ function finalizeMatchState(
   return nextMatch;
 }
 
-export function getOverSummaries(balls: BallEvent[]): Array<{
+export interface OverSummary {
   overNumber: number;
   runs: number;
   wickets: number;
+  teamRuns: number;
+  teamWickets: number;
+  bowlerNames: string[];
+  batterNames: string[];
   balls: BallEvent[];
-}> {
+}
+
+export function getOverSummaries(
+  balls: BallEvent[],
+  batters: BatterStats[] = [],
+  bowlers: BowlerStats[] = []
+): OverSummary[] {
+  const batterNameById = new Map<string, string>();
+  batters.forEach((b) => batterNameById.set(b.id, b.name));
+
+  const bowlerNameById = new Map<string, string>();
+  bowlers.forEach((b) => bowlerNameById.set(b.id, b.name));
+
   const map = new Map<
     number,
-    { overNumber: number; runs: number; wickets: number; balls: BallEvent[] }
+    {
+      overNumber: number;
+      runs: number;
+      wickets: number;
+      teamRuns: number;
+      teamWickets: number;
+      bowlerIds: string[];
+      batterIds: string[];
+      fallbackBatterIds: string[];
+      balls: BallEvent[];
+    }
   >();
+
+  let cumulativeRuns = 0;
+  let cumulativeWickets = 0;
+
   for (const ball of balls) {
+    const isRetirement =
+      Boolean(ball.isWicket) &&
+      (ball.dismissalType === 'retired_hurt' || ball.dismissalType === 'retired_out');
+
+    cumulativeRuns += ball.totalRuns;
+    if (ball.isWicket && ball.dismissalType !== 'retired_hurt') {
+      cumulativeWickets += 1;
+    }
+
     const existing = map.get(ball.overNumber) || {
       overNumber: ball.overNumber,
       runs: 0,
       wickets: 0,
+      teamRuns: cumulativeRuns,
+      teamWickets: cumulativeWickets,
+      bowlerIds: [],
+      batterIds: [],
+      fallbackBatterIds: [],
       balls: [],
     };
+
     existing.runs += ball.totalRuns;
-    if (ball.isWicket) existing.wickets += 1;
+    if (ball.isWicket && ball.dismissalType !== 'retired_hurt') existing.wickets += 1;
+    existing.teamRuns = cumulativeRuns;
+    existing.teamWickets = cumulativeWickets;
+
+    if (ball.bowlerId && !existing.bowlerIds.includes(ball.bowlerId)) {
+      existing.bowlerIds.push(ball.bowlerId);
+    }
+
+    if (!isRetirement && ball.strikerId && !existing.batterIds.includes(ball.strikerId)) {
+      existing.batterIds.push(ball.strikerId);
+    } else if (ball.strikerId && !existing.fallbackBatterIds.includes(ball.strikerId)) {
+      existing.fallbackBatterIds.push(ball.strikerId);
+    }
+
     existing.balls.push(ball);
     map.set(ball.overNumber, existing);
   }
-  return Array.from(map.values()).sort((a, b) => b.overNumber - a.overNumber);
+
+  return Array.from(map.values())
+    .sort((a, b) => b.overNumber - a.overNumber)
+    .map((ov) => {
+      const activeBatterIds =
+        ov.batterIds.length > 0 ? ov.batterIds : ov.fallbackBatterIds;
+      return {
+        overNumber: ov.overNumber,
+        runs: ov.runs,
+        wickets: ov.wickets,
+        teamRuns: ov.teamRuns,
+        teamWickets: ov.teamWickets,
+        bowlerNames: ov.bowlerIds.map((id) => bowlerNameById.get(id) || 'Bowler'),
+        batterNames: activeBatterIds.map((id) => batterNameById.get(id) || 'Batter'),
+        balls: ov.balls,
+      };
+    });
 }
 
 export function getMinAllowedOvers(match: CricketMatch): number {
@@ -930,4 +1052,192 @@ export function getTeamPlayerHistory(
   };
 }
 
+export interface InningsPartnership {
+  wicketNumber: number;
+  batter1Id: string;
+  batter1Name: string;
+  batter1Runs: number;
+  batter1Balls: number;
+  batter2Id: string;
+  batter2Name: string;
+  batter2Runs: number;
+  batter2Balls: number;
+  extras: number;
+  runs: number;
+  balls: number;
+  isUnbroken: boolean;
+}
 
+type InternalPartnership = InningsPartnership & { ended: boolean; pairIds: Set<string> };
+
+export function getInningsPartnerships(innings: InningsData): InningsPartnership[] {
+  if (!innings || innings.balls.length === 0) return [];
+
+  const batterNames = new Map<string, string>();
+  innings.batters.forEach((b) => {
+    batterNames.set(b.id, b.name);
+  });
+
+  const partnerships: InternalPartnership[] = [];
+  let current: InternalPartnership | null = null;
+
+  for (const ball of innings.balls) {
+    const sId = ball.strikerId || '';
+    const nsId = ball.nonStrikerId || '';
+
+    const needsNewStand =
+      current === null ||
+      current.ended ||
+      (Boolean(sId) && Boolean(nsId) && (!current.pairIds.has(sId) || !current.pairIds.has(nsId)));
+
+    if (needsNewStand) {
+      const nextStand: InternalPartnership = {
+        wicketNumber: partnerships.length + 1,
+        batter1Id: sId,
+        batter1Name: batterNames.get(sId) || 'Batter 1',
+        batter1Runs: 0,
+        batter1Balls: 0,
+        batter2Id: nsId,
+        batter2Name: batterNames.get(nsId) || 'Batter 2',
+        batter2Runs: 0,
+        batter2Balls: 0,
+        extras: 0,
+        runs: 0,
+        balls: 0,
+        isUnbroken: true,
+        ended: false,
+        pairIds: new Set([sId, nsId].filter(Boolean)),
+      };
+      partnerships.push(nextStand);
+      current = nextStand;
+    }
+
+    const active = current!;
+    active.runs += ball.totalRuns;
+    active.extras += ball.extraRuns;
+    if (ball.extraType !== 'wide') {
+      active.balls += 1;
+    }
+
+    if (sId && sId === active.batter1Id) {
+      active.batter1Runs += ball.batsmanRuns;
+      if (ball.extraType !== 'wide') active.batter1Balls += 1;
+    } else if (sId && sId === active.batter2Id) {
+      active.batter2Runs += ball.batsmanRuns;
+      if (ball.extraType !== 'wide') active.batter2Balls += 1;
+    }
+
+    if (ball.isWicket) {
+      active.isUnbroken = false;
+      active.ended = true;
+    }
+  }
+
+  return partnerships.map(({ ended: _ended, pairIds: _pairIds, ...stand }) => stand);
+}
+
+export interface WormPoint {
+  overFloat: number;
+  overDisplay: string;
+  runs: number;
+  wickets: number;
+  legalBalls: number;
+  ballLabel?: string;
+}
+
+export interface WormWicket {
+  wicketNumber: number;
+  overFloat: number;
+  overDisplay: string;
+  runs: number;
+  batterName: string;
+  dismissalText: string;
+}
+
+export interface InningsWormData {
+  teamName: string;
+  points: WormPoint[];
+  wickets: WormWicket[];
+  totalRuns: number;
+  totalWickets: number;
+  totalLegalBalls: number;
+}
+
+export function getInningsWormData(innings: InningsData): InningsWormData {
+  const batterNames = new Map<string, string>();
+  innings.batters.forEach((b) => {
+    batterNames.set(b.id, b.name);
+  });
+
+  const bowlerNames = new Map<string, string>();
+  innings.bowlers.forEach((b) => {
+    bowlerNames.set(b.id, b.name);
+  });
+
+  const points: WormPoint[] = [
+    {
+      overFloat: 0,
+      overDisplay: '0.0',
+      runs: 0,
+      wickets: 0,
+      legalBalls: 0,
+    },
+  ];
+  const wicketsList: WormWicket[] = [];
+
+  let runs = 0;
+  let wickets = 0;
+  let legalBalls = 0;
+
+  for (const ball of innings.balls) {
+    const isRetirementBall =
+      Boolean(ball.isWicket) &&
+      (ball.dismissalType === 'retired_hurt' || ball.dismissalType === 'retired_out');
+
+    runs += ball.totalRuns;
+    if (ball.isLegal && !isRetirementBall) {
+      legalBalls += 1;
+    }
+
+    const overFloat = legalBalls / 6;
+    const overDisplay = formatOvers(legalBalls);
+
+    if (ball.isWicket && ball.dismissalType !== 'retired_hurt') {
+      wickets += 1;
+      const outId = ball.dismissedBatterId || ball.strikerId;
+      const batterName = batterNames.get(outId) || 'Batter';
+      const bowlerName = bowlerNames.get(ball.bowlerId) || 'Bowler';
+      const dismissalText = buildDismissalText(
+        ball.dismissalType || 'bowled',
+        bowlerName,
+        ball.fielderName
+      );
+      wicketsList.push({
+        wicketNumber: wickets,
+        overFloat,
+        overDisplay,
+        runs,
+        batterName,
+        dismissalText,
+      });
+    }
+
+    points.push({
+      overFloat,
+      overDisplay,
+      runs,
+      wickets,
+      legalBalls,
+      ballLabel: ball.label,
+    });
+  }
+
+  return {
+    teamName: innings.battingTeam,
+    points,
+    wickets: wicketsList,
+    totalRuns: runs,
+    totalWickets: wickets,
+    totalLegalBalls: legalBalls,
+  };
+}

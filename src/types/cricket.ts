@@ -9,7 +9,9 @@ export type DismissalType =
   | 'lbw'
   | 'run_out'
   | 'stumped'
-  | 'hit_wicket';
+  | 'hit_wicket'
+  | 'retired_hurt'
+  | 'retired_out';
 
 export interface BatterStats {
   id: string;

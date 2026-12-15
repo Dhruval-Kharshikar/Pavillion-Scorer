@@ -1,5 +1,5 @@
 import { CricketMatch, InningsData } from '../types/cricket';
-import { formatOvers } from '../utils/scoringEngine';
+import { formatOvers, formatScore } from '../utils/scoringEngine';
 
 interface MatchSummaryTabProps {
   match: CricketMatch;
@@ -49,7 +49,7 @@ export function MatchSummaryTab({
                 {inn1.battingTeam}
               </span>
               <div className="font-mono text-sm sm:text-base font-bold tabular-nums shrink-0 whitespace-nowrap">
-                {formatOvers(inn1.legalBalls)} Ov <span className="mx-1 opacity-60">|</span> {inn1.runs}-{inn1.wickets}
+                {formatOvers(inn1.legalBalls)} Ov <span className="mx-1 opacity-60">|</span> {formatScore(inn1.runs, inn1.wickets, '-')}
               </div>
             </div>
             <div className="bg-white dark:bg-gradient-to-b dark:from-blue-950/90 dark:to-slate-900/90 grid grid-cols-2 divide-x-2 divide-slate-300 dark:divide-slate-400/70 text-slate-900 dark:text-white font-mono text-[10px] sm:text-xs">
@@ -94,7 +94,7 @@ export function MatchSummaryTab({
                   {inn2.battingTeam}
                 </span>
                 <div className="font-mono text-sm sm:text-base font-bold tabular-nums shrink-0 whitespace-nowrap">
-                  {formatOvers(inn2.legalBalls)} Ov <span className="mx-1 opacity-60">|</span> {inn2.runs}-{inn2.wickets}
+                  {formatOvers(inn2.legalBalls)} Ov <span className="mx-1 opacity-60">|</span> {formatScore(inn2.runs, inn2.wickets, '-')}
                 </div>
               </div>
               <div className="bg-white dark:bg-gradient-to-b dark:from-orange-950/90 dark:to-slate-900/90 grid grid-cols-2 divide-x-2 divide-slate-300 dark:divide-slate-400/70 text-slate-900 dark:text-white font-mono text-[10px] sm:text-xs">

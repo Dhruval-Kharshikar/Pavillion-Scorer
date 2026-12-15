@@ -46,7 +46,7 @@ export function RivalryComparisonView({
         const mB = m.teamBName.toLowerCase();
         return (mA === tA && mB === tB) || (mA === tB && mB === tA);
       })
-      .sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs));
+      .sort((a, b) => (b.createdAtMs || b.updatedAtMs) - (a.createdAtMs || a.updatedAtMs));
 
     const batterMap = new Map<
       string,

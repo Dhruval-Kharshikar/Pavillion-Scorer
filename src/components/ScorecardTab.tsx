@@ -7,6 +7,8 @@ import {
   calcRunRate,
   calcStrikeRate,
   formatOvers,
+  formatScore,
+  getInningsPartnerships,
 } from '../utils/scoringEngine';
 
 interface ScorecardTabProps {
@@ -40,6 +42,8 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
     innings.extras.noBalls +
     innings.extras.byes +
     innings.extras.legByes;
+
+  const partnerships = getInningsPartnerships(innings);
 
   const slideDirection = selectedInnings === 2 ? 1 : -1;
 
@@ -96,7 +100,7 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
                 />
               )}
               <span className="relative z-10 block truncate">
-                {match.innings1.battingTeam} | {match.innings1.runs}/{match.innings1.wickets}
+                {match.innings1.battingTeam} | {formatScore(match.innings1.runs, match.innings1.wickets)}
               </span>
             </button>
             <button
@@ -121,7 +125,7 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
                 />
               )}
               <span className="relative z-10 block truncate">
-                {match.innings2.battingTeam} | {match.innings2.runs}/{match.innings2.wickets}
+                {match.innings2.battingTeam} | {formatScore(match.innings2.runs, match.innings2.wickets)}
               </span>
             </button>
           </div>
@@ -154,7 +158,7 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
                 </p>
               </div>
               <div className="font-mono text-lg sm:text-xl font-bold text-slate-900 dark:text-white tabular-nums shrink-0">
-                {innings.runs}/{innings.wickets}
+                {formatScore(innings.runs, innings.wickets)}
               </div>
             </div>
 
@@ -240,13 +244,13 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
                               )}
                             </div>
                             <div className="sm:hidden text-[10px] font-normal text-slate-500 dark:text-slate-400 truncate">
-                              {batter.isOut ? batter.dismissalText : 'not out'}
+                              {batter.dismissalText || (batter.isOut ? 'out' : 'not out')}
                             </div>
                           </>
                         )}
                       </td>
                       <td className="hidden sm:table-cell py-3 px-4 text-xs text-slate-500 dark:text-slate-400">
-                        {batter.isOut ? batter.dismissalText : 'not out'}
+                        {batter.dismissalText || (batter.isOut ? 'out' : 'not out')}
                       </td>
                       <td className="py-2 sm:py-3 px-1 sm:px-3 text-right font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
                         {batter.runs}
@@ -282,7 +286,7 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
                 </span>
               </div>
               <div className="font-semibold text-slate-900 dark:text-white font-mono tabular-nums">
-                Total {innings.runs}/{innings.wickets} ({formatOvers(innings.legalBalls)} ov, RR{' '}
+                Total {formatScore(innings.runs, innings.wickets)} ({formatOvers(innings.legalBalls)} ov, RR{' '}
                 {calcRunRate(innings.runs, innings.legalBalls)})
               </div>
             </div>
@@ -291,7 +295,9 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
           {/* Bowling Scorecard Table — NB and WD columns removed */}
           <section
             className={`w-full bg-white dark:bg-[#0A1735] border-t border-x-0 ${
-              innings.fallOfWickets.length > 0 ? 'border-b-0' : 'border-b md:border-b-0'
+              innings.fallOfWickets.length > 0 || partnerships.length > 0
+                ? 'border-b-0'
+                : 'border-b md:border-b-0'
             } border-blue-200/80 dark:border-blue-900/50 rounded-none overflow-hidden shadow-xs md:shadow-none`}
           >
             <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-sky-200/80 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white">
@@ -395,7 +401,11 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
 
           {/* Fall of Wickets Table */}
           {innings.fallOfWickets.length > 0 && (
-            <section className="w-full bg-white dark:bg-[#0A1735] border-y md:border-b-0 border-x-0 border-blue-200/80 dark:border-blue-900/50 rounded-none overflow-hidden shadow-xs md:shadow-none">
+            <section
+              className={`w-full bg-white dark:bg-[#0A1735] border-t ${
+                partnerships.length > 0 ? 'border-b-0' : 'border-b md:border-b-0'
+              } border-x-0 border-blue-200/80 dark:border-blue-900/50 rounded-none overflow-hidden shadow-xs md:shadow-none`}
+            >
               <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-sky-200/80 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white">
                 <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
                   Fall of Wickets
@@ -425,6 +435,76 @@ export function ScorecardTab({ match, onEditPlayerName }: ScorecardTabProps) {
                   ))}
                 </tbody>
               </table>
+            </section>
+          )}
+
+          {/* Partnerships Section */}
+          {partnerships.length > 0 && (
+            <section className="w-full bg-white dark:bg-[#0A1735] border-y md:border-b-0 border-x-0 border-blue-200/80 dark:border-blue-900/50 rounded-none overflow-hidden shadow-xs md:shadow-none">
+              <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-sky-200/80 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white flex items-center justify-between gap-2">
+                <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                  Partnerships
+                </h3>
+                <span className="text-[11px] sm:text-xs font-mono text-slate-700 dark:text-sky-100 tabular-nums">
+                  {partnerships.length} {partnerships.length === 1 ? 'stand' : 'stands'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-4 px-3 sm:px-5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070E20] text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-medium">
+                <span className="text-left">Batter 1</span>
+                <span className="text-center">Partnership</span>
+                <span className="text-right">Batter 2</span>
+              </div>
+
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {partnerships.map((p) => {
+                  const batTotal = p.batter1Runs + p.batter2Runs;
+                  const p1Pct =
+                    batTotal > 0 ? Math.round((p.batter1Runs / batTotal) * 100) : 50;
+                  return (
+                    <div
+                      key={`partnership-${p.wicketNumber}`}
+                      className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-4 px-3 sm:px-5 py-3 text-[11px] sm:text-sm"
+                    >
+                      {/* Left: Player 1 run(ball) */}
+                      <div className="min-w-0 flex flex-wrap items-baseline justify-start gap-x-1.5 gap-y-0.5 text-left">
+                        <span className="font-medium text-slate-900 dark:text-white truncate max-w-full">
+                          {p.batter1Name}
+                        </span>
+                        <span className="font-mono text-[10px] sm:text-xs text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                          {p.batter1Runs}({p.batter1Balls})
+                        </span>
+                      </div>
+
+                      {/* Center: partnership_run(ball) + split bar */}
+                      <div className="flex flex-col items-center justify-center text-center shrink-0 px-1">
+                        <div className="font-mono font-bold text-xs sm:text-sm text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+                          {p.runs}({p.balls})
+                          {p.isUnbroken && !innings.isCompleted && (
+                            <span className="ml-0.5 text-emerald-600 dark:text-emerald-400">*</span>
+                          )}
+                        </div>
+                        <div className="mt-1.5 h-1 w-24 sm:w-44 md:w-56 rounded-full bg-orange-500/80 overflow-hidden flex">
+                          <div
+                            className="h-full bg-blue-600 transition-all"
+                            style={{ width: `${p1Pct}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Right: run(ball) Player 2 */}
+                      <div className="min-w-0 flex flex-wrap items-baseline justify-end gap-x-1.5 gap-y-0.5 text-right">
+                        <span className="font-mono text-[10px] sm:text-xs text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                          {p.batter2Runs}({p.batter2Balls})
+                        </span>
+                        <span className="font-medium text-slate-900 dark:text-white truncate max-w-full">
+                          {p.batter2Name}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </section>
           )}
           </div>

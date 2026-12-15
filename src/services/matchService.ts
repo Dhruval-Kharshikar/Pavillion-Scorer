@@ -413,7 +413,6 @@ export async function setMatchSharingInFirestore(
   try {
     await updateDoc(doc(db, 'matches', matchId), {
       isShared: Boolean(isShared),
-      updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -428,7 +427,6 @@ export async function setMatchVisibilityInFirestore(
   try {
     await updateDoc(doc(db, 'matches', matchId), {
       visibility: visibility === 'private' ? 'private' : 'public',
-      updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -449,7 +447,6 @@ export async function backfillOwnerMatchesVisibility(uid: string): Promise<void>
       missingDocs.map((docSnap) =>
         updateDoc(doc(db, path, docSnap.id), {
           visibility: 'public',
-          updatedAt: serverTimestamp(),
         }).catch(() => undefined)
       )
     );
@@ -603,7 +600,7 @@ export function subscribeToUserMatches(
         }
         return mapDocToMatch(docSnap.id, d, uid);
       });
-      items.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      items.sort((a, b) => (b.createdAtMs || b.updatedAtMs) - (a.createdAtMs || a.updatedAtMs));
       onData(items, schemaMismatchIds);
     },
     (error) => {
@@ -664,7 +661,7 @@ export function subscribeToPartnerPublicMatches(
       const items: CricketMatch[] = snapshot.docs
         .map((docSnap) => mapDocToMatch(docSnap.id, docSnap.data() as Record<string, unknown>, partnerUid))
         .filter((m) => m.visibility !== 'private');
-      items.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      items.sort((a, b) => (b.createdAtMs || b.updatedAtMs) - (a.createdAtMs || a.updatedAtMs));
       onData(items);
     },
     (error) => {

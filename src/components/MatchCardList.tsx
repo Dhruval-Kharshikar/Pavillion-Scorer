@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Globe, Lock, Share2, Trash2 } from 'lucide-react';
 import { CricketMatch, MatchVisibility } from '../types/cricket';
-import { deriveShortCode, formatOvers } from '../utils/scoringEngine';
+import { deriveShortCode, formatOvers, formatScore } from '../utils/scoringEngine';
 
 export function getMatchTeamShortCode(match: CricketMatch, teamName: string): string {
   if (teamName === match.teamAName && match.teamAShort.trim()) {
@@ -65,7 +65,7 @@ export function MatchCardList({
   return (
     <div className="bg-white dark:bg-[#0A1735] border border-blue-200/80 dark:border-blue-900/50 rounded-2xl divide-y divide-blue-50 dark:divide-blue-950/70 overflow-hidden shadow-xs">
       {matches.map((m) => {
-        const dateStr = new Date(m.updatedAtMs || m.createdAtMs).toLocaleDateString(
+        const dateStr = new Date(m.createdAtMs || m.updatedAtMs).toLocaleDateString(
           undefined,
           { month: 'short', day: 'numeric', year: 'numeric' }
         );
@@ -210,7 +210,7 @@ export function MatchCardList({
                     </span>
                     <div className="flex items-baseline gap-1.5 sm:gap-2 font-mono tabular-nums shrink-0">
                       <span className="text-[15px] sm:text-lg">
-                        {m.innings1.runs}/{m.innings1.wickets}
+                        {formatScore(m.innings1.runs, m.innings1.wickets)}
                       </span>
                       <span
                         className={`text-[11px] sm:text-xs ${
@@ -243,7 +243,7 @@ export function MatchCardList({
                     {m.innings2 ? (
                       <div className="flex items-baseline gap-1.5 sm:gap-2 font-mono tabular-nums shrink-0">
                         <span className="text-[15px] sm:text-lg">
-                          {m.innings2.runs}/{m.innings2.wickets}
+                          {formatScore(m.innings2.runs, m.innings2.wickets)}
                         </span>
                         <span
                           className={`text-[11px] sm:text-xs ${

@@ -1,7 +1,7 @@
 import { CheckCircle2, ClipboardList } from 'lucide-react';
 import { motion } from 'motion/react';
 import { CricketMatch } from '../types/cricket';
-import { formatOvers } from '../utils/scoringEngine';
+import { formatOvers, formatScore } from '../utils/scoringEngine';
 import { getMatchTeamShortCode, getTeamOutcome } from './MatchCardList';
 
 interface MatchCompletedModalProps {
@@ -77,7 +77,7 @@ export function MatchCompletedModal({
               <span className="font-display text-sm sm:text-base">{inn1Short}</span>
               <div className="flex items-baseline gap-2 font-mono tabular-nums">
                 <span className="text-sm sm:text-base">
-                  {match.innings1.runs}/{match.innings1.wickets}
+                  {formatScore(match.innings1.runs, match.innings1.wickets)}
                 </span>
                 <span className="text-xs font-normal opacity-80">
                   {formatOvers(match.innings1.legalBalls)} overs
@@ -96,7 +96,7 @@ export function MatchCompletedModal({
               {match.innings2 ? (
                 <div className="flex items-baseline gap-2 font-mono tabular-nums">
                   <span className="text-sm sm:text-base">
-                    {match.innings2.runs}/{match.innings2.wickets}
+                    {formatScore(match.innings2.runs, match.innings2.wickets)}
                   </span>
                   <span className="text-xs font-normal opacity-80">
                     {formatOvers(match.innings2.legalBalls)} overs

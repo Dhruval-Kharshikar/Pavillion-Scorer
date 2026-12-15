@@ -5,15 +5,20 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   RotateCcw,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { AutocompleteInput } from './AutocompleteInput';
+import {
+  CricketGroundAnimation,
+  getDeliveryAnimationDurationSec,
+  ShotOutcome,
+} from './CricketGroundAnimation';
 import { FormErrorBanner } from './FormErrorBanner';
+import { OverByOverLogList } from './OverByOverLogList';
 import {
   BallEvent,
   BowlerStats,
@@ -26,6 +31,7 @@ import {
   calcRunRate,
   calcStrikeRate,
   formatOvers,
+  formatScore,
   getOverSummaries,
   getTeamPlayerHistory,
   RecordBallInput,
@@ -56,20 +62,40 @@ const DISMISSAL_OPTIONS: { value: DismissalType; label: string }[] = [
   { value: 'run_out', label: 'Run Out' },
   { value: 'stumped', label: 'Stumped' },
   { value: 'hit_wicket', label: 'Hit Wicket' },
+  { value: 'retired_hurt', label: 'Retired Hurt' },
+  { value: 'retired_out', label: 'Retired Out' },
 ];
 
 function getAllowedDismissals(extraMode: ExtraType): DismissalType[] {
   switch (extraMode) {
     case 'none':
-      return ['caught', 'bowled', 'lbw', 'run_out', 'stumped', 'hit_wicket'];
+      return [
+        'caught',
+        'bowled',
+        'lbw',
+        'run_out',
+        'stumped',
+        'hit_wicket',
+        'retired_hurt',
+        'retired_out',
+      ];
     case 'wide':
-      return ['run_out', 'stumped', 'hit_wicket'];
+      return ['run_out', 'stumped', 'hit_wicket', 'retired_hurt', 'retired_out'];
     case 'noball':
     case 'bye':
     case 'legbye':
-      return ['run_out'];
+      return ['run_out', 'retired_hurt', 'retired_out'];
     default:
-      return ['caught', 'bowled', 'lbw', 'run_out', 'stumped', 'hit_wicket'];
+      return [
+        'caught',
+        'bowled',
+        'lbw',
+        'run_out',
+        'stumped',
+        'hit_wicket',
+        'retired_hurt',
+        'retired_out',
+      ];
   }
 }
 
@@ -78,11 +104,11 @@ function getDismissalRuleNote(extraMode: ExtraType): string | null {
     case 'wide':
       return 'Wide delivery: Bowled, LBW, and Caught are not allowed.';
     case 'noball':
-      return 'No Ball delivery: Bowled, LBW, Caught, Stumped, and Hit Wicket are not allowed (Run Out only).';
+      return 'No Ball delivery: Bowled, LBW, Caught, Stumped, and Hit Wicket are not allowed.';
     case 'bye':
-      return 'Bye delivery: Bowled, LBW, Caught, Stumped, and Hit Wicket are not allowed (Run Out only).';
+      return 'Bye delivery: Bowled, LBW, Caught, Stumped, and Hit Wicket are not allowed.';
     case 'legbye':
-      return 'Leg Bye delivery: Bowled, LBW, Caught, Stumped, and Hit Wicket are not allowed (Run Out only).';
+      return 'Leg Bye delivery: Bowled, LBW, Caught, Stumped, and Hit Wicket are not allowed.';
     default:
       return null;
   }
@@ -118,6 +144,166 @@ const EXTRA_MODES: { id: ExtraType; label: string; hint: string }[] = [
 
 const INITIAL_VISIBLE_OVERS = 4;
 const OVERS_PAGE_STEP = 20;
+
+type DeliveryPopupVariant = 'normal' | 'four' | 'six' | 'wicket';
+
+interface DeliveryPopupState {
+  id: number;
+  outcome: ShotOutcome;
+  dismissalType?: DismissalType;
+  staticGround?: boolean;
+  displayValue: string;
+  variant: DeliveryPopupVariant;
+  subtitle?: string;
+}
+
+const DISMISSAL_LABELS: Record<DismissalType, string> = {
+  caught: 'CAUGHT',
+  bowled: 'BOWLED',
+  lbw: 'LBW',
+  run_out: 'RUN OUT',
+  stumped: 'STUMPED',
+  hit_wicket: 'HIT WICKET',
+  retired_hurt: 'RETIRED HURT',
+  retired_out: 'RETIRED OUT',
+};
+
+const CELEBRATION_SPARKLES_FOUR = [
+  { angle: -150, dist: 76, color: 'bg-amber-300', size: 'w-2 h-2' },
+  { angle: -115, dist: 86, color: 'bg-yellow-200', size: 'w-2.5 h-2.5' },
+  { angle: -65, dist: 86, color: 'bg-amber-400', size: 'w-2 h-2' },
+  { angle: -30, dist: 76, color: 'bg-orange-300', size: 'w-2.5 h-2.5' },
+  { angle: 25, dist: 78, color: 'bg-amber-300', size: 'w-2 h-2' },
+  { angle: 70, dist: 84, color: 'bg-yellow-300', size: 'w-2 h-2' },
+  { angle: 115, dist: 84, color: 'bg-orange-400', size: 'w-2.5 h-2.5' },
+  { angle: 155, dist: 78, color: 'bg-amber-200', size: 'w-2 h-2' },
+];
+
+const CELEBRATION_SPARKLES_SIX = [
+  { angle: -160, dist: 84, color: 'bg-cyan-300', size: 'w-2.5 h-2.5' },
+  { angle: -125, dist: 94, color: 'bg-fuchsia-400', size: 'w-2 h-2' },
+  { angle: -90, dist: 96, color: 'bg-sky-300', size: 'w-2.5 h-2.5' },
+  { angle: -55, dist: 94, color: 'bg-cyan-200', size: 'w-2 h-2' },
+  { angle: -20, dist: 84, color: 'bg-fuchsia-300', size: 'w-2.5 h-2.5' },
+  { angle: 20, dist: 84, color: 'bg-cyan-400', size: 'w-2 h-2' },
+  { angle: 55, dist: 92, color: 'bg-violet-300', size: 'w-2.5 h-2.5' },
+  { angle: 125, dist: 92, color: 'bg-sky-300', size: 'w-2 h-2' },
+  { angle: 160, dist: 84, color: 'bg-fuchsia-400', size: 'w-2.5 h-2.5' },
+];
+
+function getExtraTag(extraType: ExtraType): string {
+  switch (extraType) {
+    case 'wide':
+      return 'WIDE';
+    case 'noball':
+      return 'NO BALL';
+    case 'bye':
+      return 'BYE';
+    case 'legbye':
+      return 'LEG BYE';
+    default:
+      return '';
+  }
+}
+
+function getDeliveryPopupData(ball: BallEvent): Omit<DeliveryPopupState, 'id'> | null {
+  const totalRuns = ball.batsmanRuns + ball.extraRuns;
+  const extraTag = getExtraTag(ball.extraType);
+
+  if (ball.isWicket) {
+    const dismissalText = ball.dismissalType ? DISMISSAL_LABELS[ball.dismissalType] : 'WICKET';
+    const isRetirement =
+      ball.dismissalType === 'retired_hurt' || ball.dismissalType === 'retired_out';
+    return {
+      outcome: 'W',
+      dismissalType: ball.dismissalType,
+      staticGround: isRetirement,
+      displayValue: dismissalText,
+      variant: 'wicket',
+    };
+  }
+
+  if (ball.extraType === 'wide') {
+    return {
+      outcome: '0',
+      staticGround: true,
+      displayValue: ball.extraRuns > 1 ? `${ball.extraRuns}wd` : 'wd',
+      variant: 'normal',
+    };
+  }
+
+  if (ball.extraType === 'legbye') {
+    return {
+      outcome: '0',
+      staticGround: true,
+      displayValue: `${ball.extraRuns}lb`,
+      variant: 'normal',
+    };
+  }
+
+  if (ball.extraType === 'bye') {
+    return {
+      outcome: '0',
+      staticGround: true,
+      displayValue: `${ball.extraRuns}b`,
+      variant: 'normal',
+    };
+  }
+
+  if (ball.batsmanRuns === 6 || totalRuns === 6) {
+    return {
+      outcome: '6',
+      displayValue: '6',
+      variant: 'six',
+      subtitle: extraTag ? `MAXIMUM · ${extraTag}` : 'MAXIMUM · SIX!',
+    };
+  }
+
+  if (ball.batsmanRuns === 4 || totalRuns === 4) {
+    return {
+      outcome: '4',
+      displayValue: '4',
+      variant: 'four',
+      subtitle: extraTag ? `BOUNDARY · ${extraTag}` : 'BOUNDARY · FOUR!',
+    };
+  }
+
+  if (totalRuns === 5) {
+    return {
+      outcome: '5',
+      displayValue: '+5',
+      variant: 'normal',
+      subtitle: extraTag ? `5 RUNS · ${extraTag}` : '5 RUNS',
+    };
+  }
+
+  if (totalRuns === 1 || totalRuns === 2 || totalRuns === 3) {
+    const runLabel = totalRuns === 1 ? '1 RUN' : `${totalRuns} RUNS`;
+    return {
+      outcome: String(totalRuns) as ShotOutcome,
+      displayValue: String(totalRuns),
+      variant: 'normal',
+      subtitle: extraTag ? `${runLabel} · ${extraTag}` : runLabel,
+    };
+  }
+
+  if (totalRuns > 0) {
+    const runLabel = `${totalRuns} RUNS`;
+    return {
+      outcome: '5',
+      displayValue: `+${totalRuns}`,
+      variant: 'normal',
+      subtitle: extraTag ? `${runLabel} · ${extraTag}` : runLabel,
+    };
+  }
+
+  return {
+    outcome: '0',
+    displayValue: '0',
+    variant: 'normal',
+    subtitle: extraTag ? `DOT BALL · ${extraTag}` : 'DOT BALL',
+  };
+}
 
 export function LiveScoreTab({
   match,
@@ -167,9 +353,128 @@ export function LiveScoreTab({
   const statusLineRef = useRef<HTMLDivElement | null>(null);
   const [visibleOversLimit, setVisibleOversLimit] = useState(INITIAL_VISIBLE_OVERS);
 
+  const prefersReducedMotion = useReducedMotion();
+
+  // Live Run / Wicket Ground Animation Pop-Up State
+  const [activeDeliveryPopup, setActiveDeliveryPopup] = useState<DeliveryPopupState | null>(null);
+  const [showPopupNumber, setShowPopupNumber] = useState(false);
+  const popupCounterRef = useRef(0);
+  const prevDeliveryTrackerRef = useRef<{
+    matchId: string;
+    inningsNum: number;
+    count: number;
+    lastBallId?: string;
+  } | null>(null);
+
+  const ballsCount = innings?.balls.length ?? 0;
+  const latestBallEvent = ballsCount > 0 ? innings!.balls[ballsCount - 1] : undefined;
+  const latestBallId = latestBallEvent?.id;
+
   useEffect(() => {
     setVisibleOversLimit(INITIAL_VISIBLE_OVERS);
   }, [match.id, match.currentInnings]);
+
+  // Detect newly appended run/wicket delivery (for scorer, co-scorer, and live spectator)
+  useEffect(() => {
+    if (!innings) {
+      prevDeliveryTrackerRef.current = null;
+      setActiveDeliveryPopup(null);
+      return;
+    }
+
+    const prev = prevDeliveryTrackerRef.current;
+    if (!prev || prev.matchId !== match.id || prev.inningsNum !== match.currentInnings) {
+      prevDeliveryTrackerRef.current = {
+        matchId: match.id,
+        inningsNum: match.currentInnings,
+        count: ballsCount,
+        lastBallId: latestBallId,
+      };
+      setActiveDeliveryPopup(null);
+      return;
+    }
+
+    if (ballsCount < prev.count) {
+      // Undo or reset happened — dismiss any active popup immediately
+      prevDeliveryTrackerRef.current = {
+        matchId: match.id,
+        inningsNum: match.currentInnings,
+        count: ballsCount,
+        lastBallId: latestBallId,
+      };
+      setActiveDeliveryPopup(null);
+      return;
+    }
+
+    if (ballsCount > prev.count && latestBallEvent && latestBallEvent.id !== prev.lastBallId) {
+      prevDeliveryTrackerRef.current = {
+        matchId: match.id,
+        inningsNum: match.currentInnings,
+        count: ballsCount,
+        lastBallId: latestBallEvent.id,
+      };
+      const popupData = getDeliveryPopupData(latestBallEvent);
+      if (popupData) {
+        popupCounterRef.current += 1;
+        setActiveDeliveryPopup({
+          id: popupCounterRef.current,
+          ...popupData,
+        });
+      }
+      return;
+    }
+
+    prevDeliveryTrackerRef.current = {
+      matchId: match.id,
+      inningsNum: match.currentInnings,
+      count: ballsCount,
+      lastBallId: latestBallId,
+    };
+  }, [match.id, match.currentInnings, innings, ballsCount, latestBallId, latestBallEvent]);
+
+  // Wait for ground animation to complete, then pop up number, then auto-dismiss (plus Escape key dismiss)
+  useEffect(() => {
+    if (!activeDeliveryPopup) {
+      setShowPopupNumber(false);
+      return;
+    }
+
+    const animDurationSec = getDeliveryAnimationDurationSec(
+      activeDeliveryPopup.outcome,
+      activeDeliveryPopup.dismissalType
+    );
+    const revealDelayMs = prefersReducedMotion
+      ? 0
+      : activeDeliveryPopup.staticGround
+        ? 380
+        : Math.round(animDurationSec * 1000);
+    const holdAfterRevealMs = activeDeliveryPopup.variant === 'normal' ? 1200 : 1500;
+
+    setShowPopupNumber(revealDelayMs === 0);
+
+    const revealTimer =
+      revealDelayMs > 0
+        ? window.setTimeout(() => {
+            setShowPopupNumber(true);
+          }, revealDelayMs)
+        : 0;
+
+    const dismissTimer = window.setTimeout(() => {
+      setActiveDeliveryPopup(null);
+    }, revealDelayMs + holdAfterRevealMs);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveDeliveryPopup(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      if (revealTimer) window.clearTimeout(revealTimer);
+      window.clearTimeout(dismissTimer);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activeDeliveryPopup, prefersReducedMotion]);
 
   const needsBowler =
     !readOnly &&
@@ -289,13 +594,28 @@ export function LiveScoreTab({
   );
 
   const nextBatterOptions = useMemo(() => {
-    const existingBatters = new Set(
-      (innings?.batters || []).map((b) => b.name.trim().toLowerCase())
+    const batters = innings?.batters || [];
+    const atCreaseIds = new Set(
+      [innings?.strikerId, innings?.nonStrikerId].filter(Boolean)
     );
-    return battingTeamHistory.batters
+    const retiredHurtBatters = batters
+      .filter(
+        (b) =>
+          !b.isOut &&
+          !atCreaseIds.has(b.id) &&
+          b.dismissalText === 'retired hurt'
+      )
+      .map((b) => ({ value: b.name, meta: 'Retired Hurt · Resume' }));
+
+    const existingBatters = new Set(
+      batters.map((b) => b.name.trim().toLowerCase())
+    );
+    const historyOptions = battingTeamHistory.batters
       .filter((name) => !existingBatters.has(name.trim().toLowerCase()))
       .map((name) => ({ value: name }));
-  }, [battingTeamHistory.batters, innings?.batters]);
+
+    return [...retiredHurtBatters, ...historyOptions];
+  }, [battingTeamHistory.batters, innings?.batters, innings?.strikerId, innings?.nonStrikerId]);
 
   const fielderOptions = useMemo(() => {
     const seen = new Set<string>();
@@ -363,7 +683,11 @@ export function LiveScoreTab({
     match.status !== 'completed' &&
     (!innings.strikerId || !innings.nonStrikerId);
 
-  const overSummaries = getOverSummaries(innings.balls);
+  const overSummaries = getOverSummaries(
+    innings.balls,
+    innings.batters,
+    innings.bowlers
+  );
   const currentOverNumber = Math.floor(innings.legalBalls / 6);
   const currentOverBalls: BallEvent[] = innings.balls.filter(
     (b) => b.overNumber === currentOverNumber
@@ -497,21 +821,25 @@ export function LiveScoreTab({
       return;
     }
 
+    const isRetirement =
+      dismissalType === 'retired_hurt' || dismissalType === 'retired_out';
     const completedRuns = dismissalType === 'run_out' ? Math.max(0, wicketRuns) : 0;
+    const canSelectTarget = dismissalType === 'run_out' || isRetirement;
     const dismissedBatterId =
-      dismissalType === 'run_out' && runOutTarget === 'non_striker'
+      canSelectTarget && runOutTarget === 'non_striker'
         ? innings.nonStrikerId
         : innings.strikerId;
 
     let batsmanRuns = 0;
     let extraRuns = 0;
-    if (extraMode === 'wide') {
+    const effectiveExtraMode: ExtraType = isRetirement ? 'none' : extraMode;
+    if (effectiveExtraMode === 'wide') {
       batsmanRuns = 0;
       extraRuns = 1 + completedRuns;
-    } else if (extraMode === 'noball') {
+    } else if (effectiveExtraMode === 'noball') {
       batsmanRuns = completedRuns;
       extraRuns = 1;
-    } else if (extraMode === 'bye' || extraMode === 'legbye') {
+    } else if (effectiveExtraMode === 'bye' || effectiveExtraMode === 'legbye') {
       batsmanRuns = 0;
       extraRuns = completedRuns;
     } else {
@@ -521,17 +849,18 @@ export function LiveScoreTab({
 
     onRecordBall?.({
       batsmanRuns,
-      extraType: extraMode,
+      extraType: effectiveExtraMode,
       extraRuns,
       isWicket: true,
       dismissalType,
       dismissedBatterId,
-      fielderName: fielderName.trim(),
+      fielderName: isRetirement ? '' : fielderName.trim(),
     });
 
     setShowWicketForm(false);
     setFielderName('');
     setWicketRuns(0);
+    setRunOutTarget('striker');
     switchExtraMode('none');
   };
 
@@ -636,7 +965,9 @@ export function LiveScoreTab({
     : needsBowler
       ? 'Over complete — select the next bowler above.'
       : needsNextBatter
-        ? 'Wicket fallen — send next batter to crease above.'
+        ? latestBallEvent?.dismissalType === 'retired_hurt'
+          ? 'Batter retired hurt — send next batter to crease above.'
+          : 'Wicket fallen — send next batter to crease above.'
         : activeExtraObj.hint;
 
   const statusLineIsError = Boolean(bowlerError);
@@ -656,17 +987,17 @@ export function LiveScoreTab({
               className="w-full bg-white dark:bg-[#07132B] border-t-2 border-blue-600 dark:border-blue-500 shadow-[0_-8px_28px_rgba(10,29,61,0.18)] overflow-hidden"
             >
               {/* Console Header + Sliding Extras Bar */}
-              <div className="bg-sky-100/80 dark:bg-sky-950/80 border-b border-sky-200 dark:border-blue-900/50 text-slate-900 dark:text-white">
+              <div className="bg-sky-200/90 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white">
                 <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 sm:py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-semibold text-blue-900 dark:text-blue-100 whitespace-nowrap">
+                    <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white whitespace-nowrap">
                       Record Delivery
                     </h3>
                     {innings.balls.length > 0 && (
                       <button
                         type="button"
                         onClick={onUndoBall}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-700 hover:text-blue-700 bg-white hover:bg-blue-50 border border-slate-200 dark:border-transparent dark:text-blue-100 dark:hover:text-white dark:bg-white/10 dark:hover:bg-white/20 transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-blue-800 hover:text-blue-950 bg-white/85 hover:bg-white border border-sky-300/80 dark:border-white/25 dark:text-white dark:bg-white/15 dark:hover:bg-white/25 transition-colors whitespace-nowrap"
                       >
                         <RotateCcw className="w-3 h-3" />
                         <span>Undo</span>
@@ -675,7 +1006,7 @@ export function LiveScoreTab({
                   </div>
 
                   {/* Extras Mode Segmented Bar with sliding highlight */}
-                  <div className="grid grid-cols-5 sm:flex items-center gap-1 p-0.5 sm:p-1 bg-slate-200/80 dark:bg-black/25 rounded-xl w-full sm:w-auto">
+                  <div className="grid grid-cols-5 sm:flex items-center gap-1 p-0.5 sm:p-1 bg-white/60 dark:bg-slate-950/35 border border-sky-300/70 dark:border-sky-400/40 rounded-xl w-full sm:w-auto">
                     {EXTRA_MODES.map((mode) => {
                       const isActive = extraMode === mode.id;
                       return (
@@ -686,14 +1017,14 @@ export function LiveScoreTab({
                           className={`relative px-1 sm:px-3 py-1 text-[10px] sm:text-xs font-semibold rounded-lg transition-colors truncate ${
                             isActive
                               ? 'text-blue-700 dark:text-[#0A1D3D]'
-                              : 'text-slate-600 hover:text-slate-900 dark:text-blue-100 dark:hover:text-white'
+                              : 'text-slate-700 hover:text-slate-950 dark:text-sky-100 dark:hover:text-white'
                           }`}
                         >
                           {isActive && (
                             <motion.span
                               layoutId="extras-mode-pill"
                               transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                              className="absolute inset-0 bg-white rounded-lg shadow-sm border border-slate-200/70 dark:border-transparent"
+                              className="absolute inset-0 bg-white rounded-lg shadow-sm border border-sky-200/80 dark:border-transparent"
                             />
                           )}
                           <span className="relative z-10">{mode.label}</span>
@@ -737,7 +1068,7 @@ export function LiveScoreTab({
                       </p>
                     )}
 
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 sm:gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2">
                       {DISMISSAL_OPTIONS.map((opt) => {
                         const allowed = getAllowedDismissals(extraMode);
                         const isAllowed = allowed.includes(opt.value);
@@ -769,6 +1100,14 @@ export function LiveScoreTab({
                       })}
                     </div>
 
+                    {(dismissalType === 'retired_hurt' || dismissalType === 'retired_out') && (
+                      <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                        {dismissalType === 'retired_hurt'
+                          ? 'Retired Hurt: batter leaves injured without losing a wicket and may return later.'
+                          : 'Retired Out: counts as a team wicket (not credited to the bowler).'}
+                      </p>
+                    )}
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {(dismissalType === 'caught' ||
                         dismissalType === 'stumped' ||
@@ -791,37 +1130,40 @@ export function LiveScoreTab({
                         </div>
                       )}
 
+                      {(dismissalType === 'run_out' ||
+                        dismissalType === 'retired_hurt' ||
+                        dismissalType === 'retired_out') && (
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          {dismissalType === 'run_out' ? 'Who Got Out?' : 'Which Batter?'}
+                          <select
+                            value={runOutTarget}
+                            onChange={(e) =>
+                              setRunOutTarget(e.target.value as 'striker' | 'non_striker')
+                            }
+                            className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-xl bg-white dark:bg-[#070E20] text-slate-900 dark:text-white focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
+                          >
+                            <option value="striker">
+                              {striker?.name || 'Striker'} (Striker)
+                            </option>
+                            <option value="non_striker">
+                              {nonStriker?.name || 'Non-Striker'} (Non-Striker)
+                            </option>
+                          </select>
+                        </label>
+                      )}
+
                       {dismissalType === 'run_out' && (
-                        <>
-                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            Who Got Out?
-                            <select
-                              value={runOutTarget}
-                              onChange={(e) =>
-                                setRunOutTarget(e.target.value as 'striker' | 'non_striker')
-                              }
-                              className="mt-1 w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 rounded-xl bg-white dark:bg-[#070E20] text-slate-900 dark:text-white focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
-                            >
-                              <option value="striker">
-                                {striker?.name || 'Striker'} (Striker)
-                              </option>
-                              <option value="non_striker">
-                                {nonStriker?.name || 'Non-Striker'} (Non-Striker)
-                              </option>
-                            </select>
-                          </label>
-                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            Runs Completed Before Run Out
-                            <input
-                              type="number"
-                              min={0}
-                              max={4}
-                              value={wicketRuns}
-                              onChange={(e) => setWicketRuns(Number(e.target.value))}
-                              className="mt-1 w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#070E20] text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
-                            />
-                          </label>
-                        </>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Runs Completed Before Run Out
+                          <input
+                            type="number"
+                            min={0}
+                            max={4}
+                            value={wicketRuns}
+                            onChange={(e) => setWicketRuns(Number(e.target.value))}
+                            className="mt-1 w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#070E20] text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
+                          />
+                        </label>
                       )}
                     </div>
 
@@ -902,72 +1244,206 @@ export function LiveScoreTab({
         )
       : null;
 
+  const deliveryPopupOverlay =
+    typeof document !== 'undefined'
+      ? createPortal(
+          <AnimatePresence>
+            {activeDeliveryPopup && (
+              <motion.div
+                key={`delivery-popup-backdrop-${activeDeliveryPopup.id}`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                onClick={() => setActiveDeliveryPopup(null)}
+                role="status"
+                aria-live="polite"
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/55 cursor-pointer"
+              >
+                <motion.div
+                  key={`delivery-popup-card-${activeDeliveryPopup.id}`}
+                  initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.92, y: -8 }}
+                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                  className={`relative w-full max-w-md rounded-2xl overflow-hidden shadow-2xl border ${
+                    activeDeliveryPopup.variant === 'wicket'
+                      ? 'border-red-500/80 shadow-red-950/50'
+                      : activeDeliveryPopup.variant === 'six'
+                        ? 'border-cyan-400/80 shadow-cyan-950/50'
+                        : activeDeliveryPopup.variant === 'four'
+                          ? 'border-amber-400/80 shadow-amber-950/50'
+                          : 'border-blue-400/60 shadow-slate-950/50'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    aria-label="Close delivery animation"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveDeliveryPopup(null);
+                    }}
+                    className="absolute top-2.5 right-2.5 z-20 w-7 h-7 rounded-lg bg-slate-950/45 hover:bg-slate-950/75 text-white/85 hover:text-white flex items-center justify-center transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+
+                  <CricketGroundAnimation
+                    outcome={activeDeliveryPopup.outcome}
+                    dismissalType={activeDeliveryPopup.dismissalType}
+                    staticGround={activeDeliveryPopup.staticGround}
+                    sequenceId={activeDeliveryPopup.id}
+                    containerClassName="relative bg-gradient-to-b from-emerald-900 via-emerald-800 to-emerald-950 dark:from-[#061A17] dark:via-[#082620] dark:to-[#051412] px-4 pt-5 pb-4"
+                    svgClassName="w-full h-60 sm:h-64 select-none overflow-visible"
+                  >
+                    {/* Centered Pop-Up Graphic In Front of Ground Animation (appears right after ground animation finishes) */}
+                    {showPopupNumber && (
+                      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                        {activeDeliveryPopup.variant === 'four' && (
+                          <>
+                            <motion.div
+                              initial={{ scale: 0.35, opacity: 0.95 }}
+                              animate={{ scale: 2.1, opacity: 0 }}
+                              transition={{ duration: 0.9, ease: 'easeOut' }}
+                              className="absolute w-28 h-28 rounded-full border-4 border-amber-300/90"
+                            />
+                            {CELEBRATION_SPARKLES_FOUR.map((p, idx) => {
+                              const rad = (p.angle * Math.PI) / 180;
+                              const tx = Math.cos(rad) * p.dist;
+                              const ty = Math.sin(rad) * p.dist;
+                              return (
+                                <motion.span
+                                  key={`four-spark-${idx}`}
+                                  initial={{ x: 0, y: 0, scale: 0.3, opacity: 1 }}
+                                  animate={{ x: tx, y: ty, scale: [0.6, 1.3, 0], opacity: [1, 1, 0] }}
+                                  transition={{ duration: 0.85, ease: 'easeOut' }}
+                                  className={`absolute rounded-full ${p.size} ${p.color}`}
+                                />
+                              );
+                            })}
+                          </>
+                        )}
+
+                        {activeDeliveryPopup.variant === 'six' && (
+                          <>
+                            <motion.div
+                              initial={{ scale: 0.35, opacity: 0.95 }}
+                              animate={{ scale: 2.35, opacity: 0 }}
+                              transition={{ duration: 1.0, ease: 'easeOut' }}
+                              className="absolute w-28 h-28 rounded-full border-4 border-cyan-300/90"
+                            />
+                            <motion.div
+                              initial={{ scale: 0.3, opacity: 0.85 }}
+                              animate={{ scale: 1.9, opacity: 0 }}
+                              transition={{ duration: 0.85, delay: 0.08, ease: 'easeOut' }}
+                              className="absolute w-24 h-24 rounded-full border-2 border-fuchsia-400/90"
+                            />
+                            {CELEBRATION_SPARKLES_SIX.map((p, idx) => {
+                              const rad = (p.angle * Math.PI) / 180;
+                              const tx = Math.cos(rad) * p.dist;
+                              const ty = Math.sin(rad) * p.dist;
+                              return (
+                                <motion.span
+                                  key={`six-spark-${idx}`}
+                                  initial={{ x: 0, y: 0, scale: 0.3, opacity: 1 }}
+                                  animate={{ x: tx, y: ty, scale: [0.7, 1.4, 0], opacity: [1, 1, 0] }}
+                                  transition={{ duration: 0.9, ease: 'easeOut' }}
+                                  className={`absolute rounded-full ${p.size} ${p.color}`}
+                                />
+                              );
+                            })}
+                          </>
+                        )}
+
+                        {activeDeliveryPopup.variant === 'wicket' && (
+                          <motion.div
+                            initial={{ scale: 0.4, opacity: 0.95 }}
+                            animate={{ scale: 2.1, opacity: 0 }}
+                            transition={{ duration: 0.85, ease: 'easeOut' }}
+                            className="absolute w-28 h-28 rounded-full border-4 border-red-500/90"
+                          />
+                        )}
+
+                        {/* Main Pop-Up Display Value (No Blurry Backing Box) */}
+                        <motion.div
+                          initial={{ scale: 0.4, opacity: 0, y: 10 }}
+                          animate={{
+                            scale:
+                              activeDeliveryPopup.variant === 'normal'
+                                ? [0.55, 1.12, 1]
+                                : [0.45, 1.22, 1],
+                            opacity: 1,
+                            y: 0,
+                          }}
+                          transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+                          className="relative z-10 flex flex-col items-center text-center"
+                        >
+                          <span
+                            className={`font-display leading-none tracking-tight tabular-nums select-none ${
+                              activeDeliveryPopup.variant === 'wicket'
+                                ? `${
+                                    activeDeliveryPopup.displayValue.length <= 4
+                                      ? 'text-6xl sm:text-7xl'
+                                      : activeDeliveryPopup.displayValue.length >= 11
+                                        ? 'text-3xl sm:text-5xl tracking-wide'
+                                        : 'text-4xl sm:text-5xl tracking-wide'
+                                  } font-bold text-red-500 [paint-order:stroke_fill] [-webkit-text-stroke:4px_#ffffff] drop-shadow-[0_2px_4px_rgba(0,0,0,0.55)]`
+                                : activeDeliveryPopup.variant === 'six'
+                                  ? 'font-black text-7xl sm:text-8xl text-cyan-300 [text-shadow:0_2px_0_rgba(22,78,99,0.95),0_0_26px_rgba(34,211,238,0.95),0_6px_16px_rgba(0,0,0,0.9)]'
+                                  : activeDeliveryPopup.variant === 'four'
+                                    ? 'font-black text-7xl sm:text-8xl text-amber-300 [text-shadow:0_2px_0_rgba(69,26,3,0.95),0_0_26px_rgba(251,191,36,0.95),0_6px_16px_rgba(0,0,0,0.9)]'
+                                    : 'font-black text-6xl sm:text-7xl text-white [text-shadow:0_2px_0_rgba(2,6,23,0.9),0_6px_18px_rgba(2,6,23,0.9)]'
+                            }`}
+                          >
+                            {activeDeliveryPopup.displayValue}
+                          </span>
+
+                          {activeDeliveryPopup.subtitle && (
+                            <span
+                              className={`mt-1.5 font-mono text-[11px] sm:text-xs font-extrabold tracking-widest uppercase [text-shadow:0_2px_8px_rgba(0,0,0,0.95)] ${
+                                activeDeliveryPopup.variant === 'wicket'
+                                  ? 'text-red-300'
+                                  : activeDeliveryPopup.variant === 'six'
+                                    ? 'text-fuchsia-300'
+                                    : activeDeliveryPopup.variant === 'four'
+                                      ? 'text-amber-200'
+                                      : 'text-white'
+                              }`}
+                            >
+                              {activeDeliveryPopup.subtitle}
+                            </span>
+                          )}
+                        </motion.div>
+                      </div>
+                    )}
+                  </CricketGroundAnimation>
+
+                  <div className="bg-[#071A15] border-t border-emerald-800/70 px-4 py-2 text-center">
+                    <span className="text-[11px] font-medium text-emerald-200/80">
+                      Tap anywhere to continue
+                    </span>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )
+      : null;
+
   return (
     <>
+    <div className="w-full md:max-w-7xl md:mx-auto md:px-6">
       <div
-        className={`grid grid-cols-1 lg:grid-cols-12 gap-6 items-start ${
+        className={`grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start ${
           isScoringActive ? 'pb-48 sm:pb-40' : 'pb-6'
         }`}
       >
-        {/* Left Column (7 cols): Live Scoreboard & Crease Matchup */}
-        <div className="lg:col-span-7 space-y-6">
-          {/* Main Scoreboard Strip: Vibrant Cricket Pavilion Royal Blue */}
-          <section className="bg-gradient-to-br from-[#061536] via-[#0B255E] to-[#1D4ED8] border border-blue-400/25 rounded-2xl overflow-hidden shadow-md text-white">
-            <div className="p-4 sm:p-6 text-white">
-              <div className="flex flex-wrap items-baseline justify-between gap-3 sm:gap-4">
-                <div className="min-w-0">
-                  <p className="text-[11px] sm:text-xs font-semibold text-blue-200 tracking-wide truncate">
-                    {match.currentInnings === 1 ? '1st Innings' : '2nd Innings'}
-                    <span aria-hidden="true" className="text-blue-300/60"> | </span>
-                    <span className="text-white font-bold">{innings.battingTeam}</span>
-                  </p>
-                  <div className="mt-1 flex items-baseline gap-2 sm:gap-3">
-                    <span className="font-mono text-3xl sm:text-5xl font-extrabold tracking-tight text-white tabular-nums">
-                      {innings.runs}/{innings.wickets}
-                    </span>
-                    <span className="font-mono text-xs sm:text-lg font-medium text-blue-100/90 tabular-nums">
-                      ({formatOvers(innings.legalBalls)} / {match.oversLimit} ov)
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-4 sm:gap-6 text-right">
-                  <div>
-                    <p className="text-[10px] sm:text-xs text-blue-200/80 font-medium">CRR</p>
-                    <p className="font-mono text-sm sm:text-base font-bold text-white tabular-nums">
-                      {calcRunRate(innings.runs, innings.legalBalls)}
-                    </p>
-                  </div>
-                  {target !== null && match.status !== 'completed' && (
-                    <div>
-                      <p className="text-[10px] sm:text-xs text-sky-200/90 font-medium">RRR</p>
-                      <p className="font-mono text-sm sm:text-base font-bold text-sky-300 tabular-nums">
-                        {requiredRunRate}
-                      </p>
-                    </div>
-                  )}
-                  {target !== null && (
-                    <div>
-                      <p className="text-[10px] sm:text-xs text-blue-200/80 font-medium">Target</p>
-                      <p className="font-mono text-sm sm:text-base font-bold text-white tabular-nums">
-                        {target}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {chaseRequirementText && (
-                <p className="mt-3 pt-2.5 border-t border-blue-400/30 text-xs sm:text-sm font-medium text-sky-200 tabular-nums">
-                  {chaseRequirementText}
-                </p>
-              )}
-            </div>
-          </section>
-
+        {/* Left Column (7 cols): Live Scoreboard & Crease Matchup — matched to Scorecard UI */}
+        <div className="lg:col-span-7 space-y-4 sm:space-y-5">
           {/* Match Completed Banner */}
           {match.status === 'completed' && (
-            <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6">
+            <section className="bg-white dark:bg-[#0A1735] border-y md:border border-blue-200/80 dark:border-blue-900/50 rounded-none md:rounded-2xl p-4 sm:p-6 shadow-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-start gap-3">
                   <CheckCircle2 className="w-5 h-5 text-[#0A1D3D] dark:text-blue-400 shrink-0 mt-0.5" />
@@ -1005,11 +1481,13 @@ export function LiveScoreTab({
           {/* Transition to 2nd Innings Prompt (or Innings Break notice in spectator mode) */}
           {match.currentInnings === 1 && match.innings1.isCompleted && match.status !== 'completed' && (
             readOnly ? (
-              <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6">
-                <h3 className="font-display text-base sm:text-lg font-bold text-[#0A1D3D] dark:text-white">
-                  Innings Break
-                </h3>
-                <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+              <section className="bg-white dark:bg-[#0A1735] border-y md:border border-blue-200/80 dark:border-blue-900/50 rounded-none md:rounded-2xl overflow-hidden shadow-xs">
+                <div className="px-4 sm:px-5 py-3.5 bg-sky-200/80 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white">
+                  <h3 className="font-display text-base sm:text-lg font-bold">
+                    Innings Break
+                  </h3>
+                </div>
+                <p className="p-4 sm:p-5 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
                   {match.innings1.bowlingTeam} need{' '}
                   <span className="font-mono font-semibold text-[#0A1D3D] dark:text-white tabular-nums">
                     {match.innings1.runs + 1}
@@ -1018,12 +1496,12 @@ export function LiveScoreTab({
                 </p>
               </section>
             ) : (
-            <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm">
-              <div className="px-5 sm:px-6 py-4 bg-slate-50 dark:bg-[#0D2144] rounded-t-2xl border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
-                <h3 className="font-display text-lg font-bold">
+            <section className="bg-white dark:bg-[#0A1735] border-y md:border border-blue-200/80 dark:border-blue-900/50 rounded-none md:rounded-2xl overflow-hidden shadow-xs">
+              <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-sky-200/80 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white">
+                <h3 className="font-display text-base sm:text-lg font-bold">
                   1st Innings Complete — Start 2nd Innings
                 </h3>
-                <p className="mt-0.5 text-xs text-slate-600 dark:text-blue-100">
+                <p className="mt-0.5 text-[11px] sm:text-xs text-slate-700 dark:text-sky-100">
                   {match.innings1.bowlingTeam} need{' '}
                   <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
                     {match.innings1.runs + 1}
@@ -1034,7 +1512,7 @@ export function LiveScoreTab({
               <form
                 onSubmit={handleStartSecondInningsSubmit}
                 noValidate
-                className="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-3 gap-3"
+                className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-3 gap-3"
               >
                 {inn2Error && (
                   <div className="sm:col-span-3">
@@ -1115,13 +1593,15 @@ export function LiveScoreTab({
 
           {/* Next Batter Prompt After Wicket — Mobile Responsive */}
           {needsNextBatter && !readOnly && (
-            <section className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-2xl p-4 sm:p-5 space-y-3">
+            <section className="bg-amber-50 dark:bg-amber-950/40 border-y md:border border-amber-200 dark:border-amber-800 rounded-none md:rounded-2xl p-4 sm:p-5 space-y-3">
               <div>
                 <h3 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-amber-100">
-                  Wicket Fallen — Send Next Batter to Crease
+                  {latestBallEvent?.dismissalType === 'retired_hurt'
+                    ? 'Batter Retired Hurt — Send Next Batter to Crease'
+                    : 'Wicket Fallen — Send Next Batter to Crease'}
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-amber-200/80 mt-0.5">
-                  Enter the incoming batter&apos;s name to resume scoring.
+                  Enter the incoming batter&apos;s name (or select a retired hurt batter) to resume scoring.
                 </p>
               </div>
               <FormErrorBanner
@@ -1162,421 +1642,423 @@ export function LiveScoreTab({
             </section>
           )}
 
-          {/* On-Crease Batters & Current Bowler Table */}
-          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm">
-            <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-sky-100/70 dark:bg-sky-950/80 rounded-t-2xl border-b border-sky-200/80 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between gap-4">
-              <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
-                Batters at Crease
-              </h3>
-              {!readOnly && striker && nonStriker && !innings.isCompleted && (
-                <button
-                  type="button"
-                  onClick={onSwapStrike}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-blue-700 hover:text-blue-800 hover:bg-blue-100/70 dark:text-blue-100 dark:hover:text-white dark:hover:bg-white/15 transition-colors whitespace-nowrap"
-                >
-                  <ArrowLeftRight className="w-3.5 h-3.5" />
-                  <span>Swap Strike</span>
-                </button>
-              )}
-            </div>
-
-            <table className="w-full text-[11px] sm:text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 dark:border-slate-800 text-[10px] sm:text-xs text-slate-500 dark:text-slate-400">
-                  <th className="py-2 sm:py-2.5 pl-3 pr-1 sm:px-5 text-left font-medium">Batter</th>
-                  <th className="py-2 sm:py-2.5 px-1 sm:px-3 text-right font-medium">R</th>
-                  <th className="py-2 sm:py-2.5 px-1 sm:px-3 text-right font-medium">B</th>
-                  <th className="py-2 sm:py-2.5 px-1 sm:px-3 text-right font-medium">4s</th>
-                  <th className="py-2 sm:py-2.5 px-1 sm:px-3 text-right font-medium">6s</th>
-                  <th className="py-2 sm:py-2.5 pl-1 pr-3 sm:px-5 text-right font-medium">SR</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {[striker, nonStriker].filter(Boolean).map((batter, idx) => (
-                  <tr
-                    key={batter!.id}
-                    className="hover:bg-blue-50/60 dark:hover:bg-slate-800/70 transition-colors"
-                  >
-                    <td className="py-2.5 sm:py-3 pl-3 pr-1 sm:px-5 font-medium text-slate-900 dark:text-white max-w-[115px] sm:max-w-none">
-                      <div className="flex items-center">
-                        <span className="truncate">{batter!.name}</span>
-                        {idx === 0 && (
-                          <span
-                            className="ml-1 font-mono text-blue-700 dark:text-blue-400 font-bold shrink-0"
-                            title="On Strike"
-                          >
-                            *
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-2.5 sm:py-3 px-1 sm:px-3 text-right font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
-                      {batter!.runs}
-                    </td>
-                    <td className="py-2.5 sm:py-3 px-1 sm:px-3 text-right font-mono text-slate-600 dark:text-slate-300 tabular-nums">
-                      {batter!.balls}
-                    </td>
-                    <td className="py-2.5 sm:py-3 px-1 sm:px-3 text-right font-mono text-slate-600 dark:text-slate-300 tabular-nums">
-                      {batter!.fours}
-                    </td>
-                    <td className="py-2.5 sm:py-3 px-1 sm:px-3 text-right font-mono text-slate-600 dark:text-slate-300 tabular-nums">
-                      {batter!.sixes}
-                    </td>
-                    <td className="py-2.5 sm:py-3 pl-1 pr-3 sm:px-5 text-right font-mono text-slate-600 dark:text-slate-300 tabular-nums">
-                      {calcStrikeRate(batter!.runs, batter!.balls)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            {/* Current Bowler Row */}
-            <div
-              ref={bowlerSectionRef}
-              className="px-4 sm:px-5 py-3 sm:py-3.5 bg-sky-100/70 dark:bg-sky-950/80 border-y border-sky-200/80 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between gap-2 sm:gap-4"
-            >
-              <h3 className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                Current Bowler
-                {needsBowler && (
-                  <span className="ml-1.5 text-amber-700 dark:text-amber-300 font-semibold">
-                    | Choose bowler for Over {currentOverNumber + 1}
-                  </span>
-                )}
-              </h3>
-              {!readOnly && !innings.isCompleted && !needsBowler && (
-                <button
-                  type="button"
-                  onClick={() => setShowBowlerPicker((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-medium text-blue-700 hover:text-blue-800 hover:bg-blue-100/70 dark:text-blue-100 dark:hover:text-white dark:hover:bg-white/15 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <Users className="w-3.5 h-3.5" />
-                  <span>{showBowlerPicker ? 'Close Picker' : 'Change Bowler'}</span>
-                </button>
-              )}
-            </div>
-
-            {currentBowler ? (
-              <table className="w-full text-[11px] sm:text-sm">
-                <thead>
-                  <tr className="border-b border-slate-100 dark:border-slate-800 text-[10px] sm:text-xs text-slate-500 dark:text-slate-400">
-                    <th className="py-2 sm:py-2.5 pl-3 pr-1 sm:px-5 text-left font-medium">Bowler</th>
-                    <th className="py-2 sm:py-2.5 px-1 sm:px-3 text-right font-medium">O</th>
-                    <th className="py-2 sm:py-2.5 px-1 sm:px-3 text-right font-medium">M</th>
-                    <th className="py-2 sm:py-2.5 px-1 sm:px-3 text-right font-medium">R</th>
-                    <th className="py-2 sm:py-2.5 px-1 sm:px-3 text-right font-medium">W</th>
-                    <th className="py-2 sm:py-2.5 pl-1 pr-3 sm:px-5 text-right font-medium">
-                      <span className="sm:hidden">Ec</span>
-                      <span className="hidden sm:inline">Econ</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="hover:bg-blue-50/60 dark:hover:bg-slate-800/70 transition-colors">
-                    <td className="py-2.5 sm:py-3 pl-3 pr-1 sm:px-5 font-medium text-slate-900 dark:text-white max-w-[115px] sm:max-w-none truncate">
-                      {currentBowler.name}
-                    </td>
-                    <td className="py-2.5 sm:py-3 px-1 sm:px-3 text-right font-mono text-slate-700 dark:text-slate-200 tabular-nums">
-                      {formatOvers(currentBowler.legalBalls)}
-                    </td>
-                    <td className="py-2.5 sm:py-3 px-1 sm:px-3 text-right font-mono text-slate-600 dark:text-slate-300 tabular-nums">
-                      {currentBowler.maidens}
-                    </td>
-                    <td className="py-2.5 sm:py-3 px-1 sm:px-3 text-right font-mono text-slate-600 dark:text-slate-300 tabular-nums">
-                      {currentBowler.runs}
-                    </td>
-                    <td className="py-2.5 sm:py-3 px-1 sm:px-3 text-right font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
-                      {currentBowler.wickets}
-                    </td>
-                    <td className="py-2.5 sm:py-3 pl-1 pr-3 sm:px-5 text-right font-mono text-slate-600 dark:text-slate-300 tabular-nums">
-                      {calcEconomy(currentBowler.runs, currentBowler.legalBalls)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            ) : (
-              <div className="px-4 sm:px-5 py-3 text-xs text-slate-600 dark:text-slate-300 bg-blue-50/40 dark:bg-[#081022]">
-                No bowler selected for Over {currentOverNumber + 1}.
-                {previousBowler && (
-                  <span className="ml-1 text-slate-500 dark:text-slate-400">
-                    (Previous over: {previousBowler.name})
-                  </span>
-                )}
-              </div>
-            )}
-
-            {/* Choose Bowler Panel */}
-            {isBowlerChooserOpen && (
-              <div className="p-4 bg-slate-50 dark:bg-[#070E20] border-t border-slate-200 dark:border-slate-800 rounded-b-2xl space-y-3">
-                <p className="text-xs font-semibold text-[#0A1D3D] dark:text-blue-200">
-                  Choose Bowler
-                </p>
-
-                {/* Same Bowler Warning Confirmation */}
-                {sameBowlerWarning && (
-                  <div
-                    role="alert"
-                    className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 space-y-2.5"
-                  >
-                    <div className="flex items-start gap-2 text-xs font-medium text-amber-950 dark:text-amber-100">
-                      <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                      <span>
-                        You have chosen the same bowler ({sameBowlerWarning.name}), do you want to continue anyway?
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleContinueSameBowler}
-                        className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs font-semibold transition-colors"
-                      >
-                        Continue anyway
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleDeclineSameBowler}
-                        className="px-3.5 py-1.5 rounded-lg bg-white dark:bg-[#0B152C] border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors"
-                      >
-                        No, Let me change
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Empty Enter Error */}
-                <FormErrorBanner
-                  message={bowlerError}
-                  shakeKey={bowlerErrorShake}
-                  compact
-                  onDismiss={() => setBowlerError(null)}
-                />
-
-                {/* Add / Confirm Bowler Form with Autocomplete */}
-                <form
-                  onSubmit={handleBowlerFormSubmit}
-                  className="flex flex-col sm:flex-row gap-2"
-                >
-                  <div className="w-full min-w-0 sm:flex-1">
-                    <AutocompleteInput
-                      maxLength={50}
-                      value={newBowlerName}
-                      ariaLabel="Bowler name"
-                      options={bowlerAutocompleteOptions}
-                      openOnFocus
-                      onChange={(val) => {
-                        setNewBowlerName(val);
-                        setSelectedBowlerId(null);
-                        if (bowlerError) setBowlerError(null);
-                        if (sameBowlerWarning) setSameBowlerWarning(null);
-                      }}
-                      onSelectOption={(opt) => {
-                        const matched = innings.bowlers.find(
-                          (b) => b.name.trim().toLowerCase() === opt.value.trim().toLowerCase()
-                        );
-                        if (matched) {
-                          setSelectedBowlerId(matched.id);
-                        }
-                      }}
-                      placeholder="Type bowler name..."
-                      inputClassName="w-full px-3 py-2 text-xs sm:text-sm bg-white dark:bg-[#0B152C] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="w-full sm:w-auto min-h-[40px] px-4 py-2 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0"
-                  >
-                    Confirm Bowler
-                  </button>
-                </form>
-              </div>
-            )}
-          </section>
-
-          {/* Current / End of Over Ball-by-Ball Timeline (hidden after match completed) */}
-          {match.status !== 'completed' && (
-            <section
-              aria-label="Current Over Timeline"
-              className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm"
-            >
-              <div className="px-3.5 py-2.5 sm:px-5 sm:py-3 bg-sky-100/70 dark:bg-sky-950/80 border-b border-sky-200/80 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-900 dark:text-white whitespace-nowrap">
-                  {justFinishedOver
-                    ? 'This Over'
-                    : `This Over (${currentOverNumber + 1})`}
-                </span>
-              </div>
-              <div className="px-3.5 py-3 sm:px-5 sm:py-3.5 flex items-center flex-nowrap gap-1.5 sm:gap-2 overflow-x-auto thin-scrollbar w-full">
-                {displayOverBalls.length === 0 ? (
-                  <span className="text-xs text-slate-400 dark:text-slate-500 whitespace-nowrap">
-                    No deliveries bowled yet
-                  </span>
-                ) : (
-                  displayOverBalls.map((ball) => (
-                    <span
-                      key={ball.id}
-                      className={`inline-flex items-center justify-center min-w-[32px] sm:min-w-[36px] h-7 sm:h-8 px-1.5 sm:px-2 rounded-lg font-mono text-[11px] sm:text-xs font-semibold tabular-nums shrink-0 whitespace-nowrap ${
-                        ball.isWicket
-                          ? 'bg-red-700 text-white'
-                          : ball.batsmanRuns === 4 || ball.batsmanRuns === 6
-                            ? 'bg-blue-600 dark:bg-blue-700 text-white'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100'
-                      }`}
-                    >
-                      {ball.label}
+          {/* Unified Scoreboard, Crease Matchup & Current Over Card — matched to Match History Scorecard UI */}
+          <div className="w-full space-y-0 overflow-hidden md:rounded-2xl border-y md:border border-blue-200/80 dark:border-blue-900/50 bg-white dark:bg-[#0A1735] md:shadow-xs">
+            {/* Live Score Header Strip */}
+            <section>
+              <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-sky-200/80 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white flex items-baseline justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
+                    {innings.battingTeam} Batting
+                  </h2>
+                  <p className="text-[11px] sm:text-xs text-slate-600 dark:text-sky-100 mt-0.5">
+                    {match.currentInnings === 1 ? '1st Innings' : '2nd Innings'}
+                    <span aria-hidden="true" className="text-slate-400 dark:text-sky-200"> | </span>
+                    <span className="font-mono tabular-nums">
+                      {formatOvers(innings.legalBalls)} / {match.oversLimit} overs
                     </span>
-                  ))
-                )}
+                  </p>
+                </div>
+                <div className="font-mono text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tabular-nums shrink-0">
+                  {formatScore(innings.runs, innings.wickets)}
+                </div>
               </div>
 
-              {!readOnly && match.status === 'in_progress' && innings.balls.length > 0 && (
-                <div className="flex items-center">
+              {/* Run Rates / Target / Chase Sub-strip */}
+              <div className="px-4 sm:px-5 py-2.5 sm:py-3 bg-slate-50 dark:bg-[#070E20] border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] sm:text-xs">
+                <div className="min-w-0">
+                  {chaseRequirementText ? (
+                    <span className="font-semibold text-blue-700 dark:text-sky-300 tabular-nums">
+                      {chaseRequirementText}
+                    </span>
+                  ) : match.currentInnings === 2 && target !== null && match.status === 'completed' ? (
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      {match.resultText || 'Match completed'}
+                    </span>
+                  ) : (
+                    <span className="text-slate-600 dark:text-slate-300">
+                      Bowling:{' '}
+                      <span className="font-semibold text-slate-900 dark:text-white">
+                        {innings.bowlingTeam}
+                      </span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-3 sm:gap-5 font-mono tabular-nums shrink-0 text-slate-700 dark:text-slate-200">
+                  <span>
+                    <span className="text-slate-500 dark:text-slate-400 font-sans font-medium mr-1">CRR</span>
+                    <span className="font-semibold text-slate-900 dark:text-white">
+                      {calcRunRate(innings.runs, innings.legalBalls)}
+                    </span>
+                  </span>
+                  {target !== null && match.status !== 'completed' && (
+                    <span>
+                      <span className="text-slate-500 dark:text-slate-400 font-sans font-medium mr-1">RRR</span>
+                      <span className="font-semibold text-blue-700 dark:text-sky-300">
+                        {requiredRunRate}
+                      </span>
+                    </span>
+                  )}
+                  {target !== null && (
+                    <span>
+                      <span className="text-slate-500 dark:text-slate-400 font-sans font-medium mr-1">Target</span>
+                      <span className="font-semibold text-slate-900 dark:text-white">
+                        {target}
+                      </span>
+                    </span>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* On-Crease Batters Table */}
+            <section>
+              <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-sky-200/80 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white flex items-center justify-between gap-4">
+                <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                  Batters at Crease
+                </h3>
+                {!readOnly && striker && nonStriker && !innings.isCompleted && (
                   <button
                     type="button"
-                    onClick={onUndoBall}
-                    className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-[#0A1D3D] dark:hover:text-white bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded-lg transition-colors whitespace-nowrap"
+                    onClick={onSwapStrike}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-blue-800 hover:text-blue-950 bg-white/85 hover:bg-white border border-sky-300/80 dark:border-white/25 dark:text-white dark:bg-white/15 dark:hover:bg-white/25 transition-colors whitespace-nowrap"
                   >
-                    <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                    <span>Undo</span>
+                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                    <span>Swap Strike</span>
                   </button>
+                )}
+              </div>
+
+              <table className="w-full text-[11px] sm:text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070E20] text-[10px] sm:text-xs text-slate-500 dark:text-slate-400">
+                    <th className="py-2.5 pl-3 pr-1 sm:px-5 text-left font-medium">Batter</th>
+                    <th className="py-2.5 px-1 sm:px-3 text-right font-medium">R</th>
+                    <th className="py-2.5 px-1 sm:px-3 text-right font-medium">B</th>
+                    <th className="py-2.5 px-1 sm:px-3 text-right font-medium">4s</th>
+                    <th className="py-2.5 px-1 sm:px-3 text-right font-medium">6s</th>
+                    <th className="py-2.5 pl-1 pr-3 sm:px-5 text-right font-medium">SR</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-[#0A1735]">
+                  {[striker, nonStriker].filter(Boolean).map((batter, idx) => (
+                    <tr
+                      key={batter!.id}
+                      className="hover:bg-blue-50/40 dark:hover:bg-slate-800/40 transition-colors"
+                    >
+                      <td className="py-2.5 sm:py-3 pl-3 pr-1 sm:px-5 font-medium text-slate-900 dark:text-white max-w-[115px] sm:max-w-none">
+                        <div className="flex items-center">
+                          <span className="truncate">{batter!.name}</span>
+                          {idx === 0 && (
+                            <span
+                              className="ml-1 font-mono text-blue-700 dark:text-blue-400 font-bold shrink-0"
+                              title="On Strike"
+                            >
+                              *
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-2.5 sm:py-3 px-1 sm:px-3 text-right font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+                        {batter!.runs}
+                      </td>
+                      <td className="py-2.5 sm:py-3 px-1 sm:px-3 text-right font-mono text-slate-600 dark:text-slate-300 tabular-nums">
+                        {batter!.balls}
+                      </td>
+                      <td className="py-2.5 sm:py-3 px-1 sm:px-3 text-right font-mono text-slate-600 dark:text-slate-300 tabular-nums">
+                        {batter!.fours}
+                      </td>
+                      <td className="py-2.5 sm:py-3 px-1 sm:px-3 text-right font-mono text-slate-600 dark:text-slate-300 tabular-nums">
+                        {batter!.sixes}
+                      </td>
+                      <td className="py-2.5 sm:py-3 pl-1 pr-3 sm:px-5 text-right font-mono text-slate-600 dark:text-slate-300 tabular-nums">
+                        {calcStrikeRate(batter!.runs, batter!.balls)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+
+            {/* Current Bowler Table */}
+            <section>
+              <div
+                ref={bowlerSectionRef}
+                className="px-4 sm:px-5 py-3 sm:py-3.5 bg-sky-200/80 dark:bg-sky-600 border-y border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white flex items-center justify-between gap-2 sm:gap-4"
+              >
+                <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
+                  Current Bowler
+                  {needsBowler && (
+                    <span className="ml-1.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200 font-semibold">
+                      | Choose bowler for Over {currentOverNumber + 1}
+                    </span>
+                  )}
+                </h3>
+                {!readOnly && !innings.isCompleted && !needsBowler && (
+                  <button
+                    type="button"
+                    onClick={() => setShowBowlerPicker((v) => !v)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold text-blue-800 hover:text-blue-950 bg-white/85 hover:bg-white border border-sky-300/80 dark:border-white/25 dark:text-white dark:bg-white/15 dark:hover:bg-white/25 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>{showBowlerPicker ? 'Close Picker' : 'Change Bowler'}</span>
+                  </button>
+                )}
+              </div>
+
+              {currentBowler ? (
+                <table className="w-full text-[11px] sm:text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#070E20] text-[10px] sm:text-xs text-slate-500 dark:text-slate-400">
+                      <th className="py-2.5 pl-3 pr-1 sm:px-5 text-left font-medium">Bowler</th>
+                      <th className="py-2.5 px-1 sm:px-3 text-right font-medium">O</th>
+                      <th className="py-2.5 px-1 sm:px-3 text-right font-medium">M</th>
+                      <th className="py-2.5 px-1 sm:px-3 text-right font-medium">R</th>
+                      <th className="py-2.5 px-1 sm:px-3 text-right font-medium">W</th>
+                      <th className="py-2.5 pl-1 pr-3 sm:px-5 text-right font-medium">
+                        <span className="sm:hidden">Ec</span>
+                        <span className="hidden sm:inline">Econ</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="bg-white dark:bg-[#0A1735]">
+                    <tr className="hover:bg-blue-50/40 dark:hover:bg-slate-800/40 transition-colors">
+                      <td className="py-2.5 sm:py-3 pl-3 pr-1 sm:px-5 font-medium text-slate-900 dark:text-white max-w-[115px] sm:max-w-none truncate">
+                        {currentBowler.name}
+                      </td>
+                      <td className="py-2.5 sm:py-3 px-1 sm:px-3 text-right font-mono text-slate-700 dark:text-slate-200 tabular-nums">
+                        {formatOvers(currentBowler.legalBalls)}
+                      </td>
+                      <td className="py-2.5 sm:py-3 px-1 sm:px-3 text-right font-mono text-slate-600 dark:text-slate-300 tabular-nums">
+                        {currentBowler.maidens}
+                      </td>
+                      <td className="py-2.5 sm:py-3 px-1 sm:px-3 text-right font-mono text-slate-600 dark:text-slate-300 tabular-nums">
+                        {currentBowler.runs}
+                      </td>
+                      <td className="py-2.5 sm:py-3 px-1 sm:px-3 text-right font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+                        {currentBowler.wickets}
+                      </td>
+                      <td className="py-2.5 sm:py-3 pl-1 pr-3 sm:px-5 text-right font-mono text-slate-600 dark:text-slate-300 tabular-nums">
+                        {calcEconomy(currentBowler.runs, currentBowler.legalBalls)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              ) : (
+                <div className="px-4 sm:px-5 py-3 text-xs text-slate-600 dark:text-slate-300 bg-blue-50/40 dark:bg-[#081022]">
+                  No bowler selected for Over {currentOverNumber + 1}.
+                  {previousBowler && (
+                    <span className="ml-1 text-slate-500 dark:text-slate-400">
+                      (Previous over: {previousBowler.name})
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Choose Bowler Panel */}
+              {isBowlerChooserOpen && (
+                <div className="p-4 bg-slate-50 dark:bg-[#070E20] border-t border-slate-200 dark:border-slate-800 space-y-3">
+                  <p className="text-xs font-semibold text-[#0A1D3D] dark:text-blue-200">
+                    Choose Bowler
+                  </p>
+
+                  {/* Same Bowler Warning Confirmation */}
+                  {sameBowlerWarning && (
+                    <div
+                      role="alert"
+                      className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 space-y-2.5"
+                    >
+                      <div className="flex items-start gap-2 text-xs font-medium text-amber-950 dark:text-amber-100">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                        <span>
+                          You have chosen the same bowler ({sameBowlerWarning.name}), do you want to continue anyway?
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleContinueSameBowler}
+                          className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs font-semibold transition-colors"
+                        >
+                          Continue anyway
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDeclineSameBowler}
+                          className="px-3.5 py-1.5 rounded-lg bg-white dark:bg-[#0B152C] border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors"
+                        >
+                          No, Let me change
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Empty Enter Error */}
+                  <FormErrorBanner
+                    message={bowlerError}
+                    shakeKey={bowlerErrorShake}
+                    compact
+                    onDismiss={() => setBowlerError(null)}
+                  />
+
+                  {/* Add / Confirm Bowler Form with Autocomplete */}
+                  <form
+                    onSubmit={handleBowlerFormSubmit}
+                    className="flex flex-col sm:flex-row gap-2"
+                  >
+                    <div className="w-full min-w-0 sm:flex-1">
+                      <AutocompleteInput
+                        maxLength={50}
+                        value={newBowlerName}
+                        ariaLabel="Bowler name"
+                        options={bowlerAutocompleteOptions}
+                        openOnFocus
+                        onChange={(val) => {
+                          setNewBowlerName(val);
+                          setSelectedBowlerId(null);
+                          if (bowlerError) setBowlerError(null);
+                          if (sameBowlerWarning) setSameBowlerWarning(null);
+                        }}
+                        onSelectOption={(opt) => {
+                          const matched = innings.bowlers.find(
+                            (b) => b.name.trim().toLowerCase() === opt.value.trim().toLowerCase()
+                          );
+                          if (matched) {
+                            setSelectedBowlerId(matched.id);
+                          }
+                        }}
+                        placeholder="Type bowler name..."
+                        inputClassName="w-full px-3 py-2 text-xs sm:text-sm bg-white dark:bg-[#0B152C] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="w-full sm:w-auto min-h-[40px] px-4 py-2 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0"
+                    >
+                      Confirm Bowler
+                    </button>
+                  </form>
                 </div>
               )}
             </section>
-          )}
+
+            {/* Current / End of Over Ball-by-Ball Timeline (hidden after match completed) */}
+            {match.status !== 'completed' && (
+              <section aria-label="Current Over Timeline">
+                <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-sky-200/80 dark:bg-sky-600 border-y border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white flex items-center justify-between gap-2">
+                  <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                    {justFinishedOver
+                      ? 'This Over'
+                      : `This Over (${currentOverNumber + 1})`}
+                  </h3>
+                  {!readOnly && match.status === 'in_progress' && innings.balls.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={onUndoBall}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold text-blue-800 hover:text-blue-950 bg-white/85 hover:bg-white border border-sky-300/80 dark:border-white/25 dark:text-white dark:bg-white/15 dark:hover:bg-white/25 transition-colors whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span>Undo</span>
+                    </button>
+                  )}
+                </div>
+                <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-white dark:bg-[#0A1735] flex items-center flex-nowrap gap-1.5 sm:gap-2 overflow-x-auto thin-scrollbar w-full">
+                  {displayOverBalls.length === 0 ? (
+                    <span className="text-xs text-slate-400 dark:text-slate-500 whitespace-nowrap">
+                      No deliveries bowled yet
+                    </span>
+                  ) : (
+                    displayOverBalls.map((ball) => (
+                      <span
+                        key={ball.id}
+                        className={`inline-flex items-center justify-center min-w-[32px] sm:min-w-[36px] h-7 sm:h-8 px-1.5 sm:px-2 rounded-lg font-mono text-[11px] sm:text-xs font-semibold tabular-nums shrink-0 whitespace-nowrap ${
+                          ball.isWicket && ball.dismissalType === 'retired_hurt'
+                            ? 'bg-amber-600 text-white'
+                            : ball.isWicket
+                              ? 'bg-red-700 text-white'
+                              : ball.batsmanRuns === 4 || ball.batsmanRuns === 6
+                                ? 'bg-blue-600 dark:bg-blue-700 text-white'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100'
+                        }`}
+                      >
+                        {ball.label}
+                      </span>
+                    ))
+                  )}
+                </div>
+              </section>
+            )}
+          </div>
         </div>
 
-        {/* Right Column (5 cols): Over-by-Over Feed & Innings Snapshot */}
-        <aside className="lg:col-span-5 space-y-6">
-          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-            <div className="px-5 py-3.5 bg-sky-100/70 dark:bg-sky-950/80 border-b border-sky-200/80 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between">
-              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                Over-by-Over Log
-              </h3>
-              <span className="text-xs font-mono text-slate-500 dark:text-blue-100 tabular-nums">
-                {overSummaries.length} {overSummaries.length === 1 ? 'over' : 'overs'}
-              </span>
-            </div>
-
-            <div className="relative px-5 sm:px-6">
-              {overSummaries.length === 0 ? (
-                <p className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                  Deliveries will appear here as each over is bowled.
-                </p>
-              ) : (
-                (() => {
-                  const visibleOvers = overSummaries.slice(0, visibleOversLimit);
-                  const hasMoreOvers = overSummaries.length > visibleOversLimit;
-                  const nextLimit =
-                    visibleOversLimit < OVERS_PAGE_STEP
-                      ? OVERS_PAGE_STEP
-                      : visibleOversLimit + OVERS_PAGE_STEP;
-                  const isExpanded = visibleOversLimit > INITIAL_VISIBLE_OVERS;
-
-                  return (
-                    <>
-                      <div className="divide-y divide-slate-100 dark:divide-slate-800 py-2">
-                        {visibleOvers.map((ov) => (
-                          <div key={ov.overNumber} className="py-3.5 space-y-2">
-                            <div className="flex items-center justify-between text-xs">
-                              <span className="font-semibold text-[#0A1D3D] dark:text-white">
-                                Over {ov.overNumber + 1}
-                              </span>
-                              <span className="font-mono text-slate-600 dark:text-slate-300 tabular-nums">
-                                {ov.runs} {ov.runs === 1 ? 'run' : 'runs'}
-                                {ov.wickets > 0 ? ` | ${ov.wickets} wkt` : ''}
-                              </span>
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {ov.balls.map((ball) => (
-                                <span
-                                  key={ball.id}
-                                  className={`inline-flex items-center justify-center min-w-[28px] h-7 px-1.5 rounded-md font-mono text-xs font-medium tabular-nums ${
-                                    ball.isWicket
-                                      ? 'bg-red-700 text-white'
-                                      : ball.batsmanRuns === 4 || ball.batsmanRuns === 6
-                                        ? 'bg-blue-600 dark:bg-blue-700 text-white'
-                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
-                                  }`}
-                                >
-                                  {ball.label}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      {(hasMoreOvers || isExpanded) && (
-                        <div className="relative -mx-5 sm:-mx-6 px-5 sm:px-6 pt-3 pb-3.5 border-t border-slate-100 dark:border-slate-800 bg-gradient-to-b from-slate-50/70 to-white dark:from-slate-900/40 dark:to-[#0B152C] flex items-center justify-center gap-2.5 flex-wrap">
-                          {hasMoreOvers && (
-                            <button
-                              type="button"
-                              onClick={() => setVisibleOversLimit(nextLimit)}
-                              className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/90 border border-blue-200/80 dark:border-blue-800/80 text-xs font-semibold text-blue-700 dark:text-blue-200 hover:bg-blue-100 dark:hover:bg-blue-900/80 transition-colors"
-                            >
-                              <span>
-                                Scroll for earlier overs (up to{' '}
-                                {Math.min(overSummaries.length, nextLimit)} of{' '}
-                                {overSummaries.length})
-                              </span>
-                              <ChevronDown className="w-3.5 h-3.5 group-hover:translate-y-0.5 transition-transform" />
-                            </button>
-                          )}
-                          {isExpanded && (
-                            <button
-                              type="button"
-                              onClick={() => setVisibleOversLimit(INITIAL_VISIBLE_OVERS)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#0A1D3D] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                            >
-                              <span>Show fewer</span>
-                              <ChevronUp className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </>
-                  );
-                })()
-              )}
-            </div>
-          </section>
-
-          {/* Extras Breakdown */}
-          <section className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-            <div className="px-5 py-3.5 bg-slate-50 dark:bg-[#0D2144] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
-              <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                Innings Extras &amp; Summary
-              </h3>
-            </div>
-            <div className="p-5 sm:px-6 grid grid-cols-2 gap-3 text-xs">
-              <div className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
-                <span className="text-slate-500 dark:text-slate-400">Wides</span>
-                <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
-                  {innings.extras.wides}
+        {/* Right Column (5 cols): Over-by-Over Feed & Innings Extras — matched to Match Insights UI */}
+        <aside className="lg:col-span-5">
+          <div className="w-full space-y-0 overflow-hidden md:rounded-2xl border-y md:border border-blue-200/80 dark:border-blue-900/50 bg-white dark:bg-[#0A1735] md:shadow-xs">
+            {/* Over-by-Over Log Section */}
+            <section>
+              <div className="px-4 sm:px-5 py-3.5 bg-sky-200/80 dark:bg-sky-600 border-b border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white flex items-center justify-between">
+                <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                  Over-by-Over Log
+                </h3>
+                <span className="text-xs font-mono text-slate-700 dark:text-sky-100 tabular-nums">
+                  {overSummaries.length} {overSummaries.length === 1 ? 'over' : 'overs'}
                 </span>
               </div>
-              <div className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
-                <span className="text-slate-500 dark:text-slate-400">No Balls</span>
-                <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
-                  {innings.extras.noBalls}
-                </span>
+
+              <div className="relative px-4 sm:px-5">
+                <OverByOverLogList
+                  overSummaries={overSummaries}
+                  visibleOversLimit={visibleOversLimit}
+                  initialVisibleOvers={INITIAL_VISIBLE_OVERS}
+                  oversPageStep={OVERS_PAGE_STEP}
+                  onChangeVisibleLimit={setVisibleOversLimit}
+                  footerBgClass="dark:to-[#0A1735]"
+                />
               </div>
-              <div className="flex items-center justify-between py-1.5">
-                <span className="text-slate-500 dark:text-slate-400">Byes</span>
-                <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
-                  {innings.extras.byes}
-                </span>
+            </section>
+
+            {/* Innings Extras & Summary */}
+            <section>
+              <div className="px-4 sm:px-5 py-3.5 bg-sky-200/80 dark:bg-sky-600 border-y border-sky-300/90 dark:border-sky-400/60 text-slate-900 dark:text-white">
+                <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                  Innings Extras &amp; Summary
+                </h3>
               </div>
-              <div className="flex items-center justify-between py-1.5">
-                <span className="text-slate-500 dark:text-slate-400">Leg Byes</span>
-                <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
-                  {innings.extras.legByes}
-                </span>
+              <div className="p-4 sm:p-5 grid grid-cols-2 gap-3 text-xs bg-white dark:bg-[#0A1735]">
+                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800">
+                  <span className="text-slate-500 dark:text-slate-400">Wides</span>
+                  <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+                    {innings.extras.wides}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800">
+                  <span className="text-slate-500 dark:text-slate-400">No Balls</span>
+                  <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+                    {innings.extras.noBalls}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800">
+                  <span className="text-slate-500 dark:text-slate-400">Byes</span>
+                  <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+                    {innings.extras.byes}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800">
+                  <span className="text-slate-500 dark:text-slate-400">Leg Byes</span>
+                  <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+                    {innings.extras.legByes}
+                  </span>
+                </div>
               </div>
-            </div>
-          </section>
+            </section>
+          </div>
         </aside>
       </div>
 
       {recordDeliveryDock}
+      {deliveryPopupOverlay}
+    </div>
     </>
   );
 }

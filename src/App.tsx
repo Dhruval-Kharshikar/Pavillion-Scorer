@@ -8,9 +8,7 @@ import {
   Pencil,
   PlusCircle,
   Share2,
-  ShieldAlert,
   Trash2,
-  X,
 } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { AuthGateModal } from './components/AuthGateModal';
@@ -76,16 +74,14 @@ import {
   updateMatchDetails,
 } from './utils/scoringEngine';
 
-type ScoringTab = 'live' | 'scorecard';
-type SpectatorTab = 'live' | 'scorecard';
+type ScoringTab = 'live' | 'scorecard' | 'insights';
+type SpectatorTab = 'live' | 'scorecard' | 'insights';
 type ArchivedTab = 'summary' | 'scorecard' | 'insights';
 type ThemeMode = 'light' | 'dark';
 
 const LOCAL_MATCH_STORAGE_KEY = 'pavilion_scorer_guest_match_v1';
 const LOCAL_RIVALRIES_STORAGE_KEY = 'pavilion_scorer_rivalries_guest_v1';
 const THEME_STORAGE_KEY = 'pavilion_scorer_theme_v1';
-const SESSION_LAST_ACTIVITY_STORAGE_KEY = 'pavilion_scorer_last_activity_v1';
-const SESSION_INACTIVITY_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 
 function getSpectatorMatchIdFromUrl(): string | null {
   if (typeof window === 'undefined') return null;
@@ -121,11 +117,13 @@ const SECTION_ORDER: Record<AppSection, number> = {
 const SCORING_TAB_ORDER: Record<ScoringTab, number> = {
   live: 0,
   scorecard: 1,
+  insights: 2,
 };
 
 const SPECTATOR_TAB_ORDER: Record<SpectatorTab, number> = {
   live: 0,
   scorecard: 1,
+  insights: 2,
 };
 
 const ARCHIVED_TAB_ORDER: Record<ArchivedTab, number> = {
@@ -167,7 +165,6 @@ export default function App() {
   const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('login');
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
-  const [sessionExpiredNotice, setSessionExpiredNotice] = useState<string | null>(null);
 
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [completionModalOpen, setCompletionModalOpen] = useState(false);
@@ -508,94 +505,9 @@ export default function App() {
     setConfirmDeleteActive(false);
   }, [activeMatch?.id, activeSection]);
 
-  const inactivityTimerRef = useRef<number | null>(null);
-  const lastActivityMsRef = useRef<number>(Date.now());
-  const inactivityLogoutInFlightRef = useRef(false);
-
-  const readStoredLastActivityMs = useCallback((): number | null => {
-    try {
-      const raw = localStorage.getItem(SESSION_LAST_ACTIVITY_STORAGE_KEY);
-      if (!raw) return null;
-      const parsed = Number(raw);
-      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-    } catch {
-      return null;
-    }
-  }, []);
-
-  const writeStoredLastActivityMs = useCallback((ts: number) => {
-    lastActivityMsRef.current = ts;
-    try {
-      localStorage.setItem(SESSION_LAST_ACTIVITY_STORAGE_KEY, String(ts));
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
-
-  const clearStoredLastActivityMs = useCallback(() => {
-    try {
-      localStorage.removeItem(SESSION_LAST_ACTIVITY_STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
-
-  const triggerInactivityLogout = useCallback(async () => {
-    if (inactivityLogoutInFlightRef.current) return;
-    inactivityLogoutInFlightRef.current = true;
-    if (inactivityTimerRef.current !== null) {
-      window.clearTimeout(inactivityTimerRef.current);
-      inactivityTimerRef.current = null;
-    }
-    clearStoredLastActivityMs();
-    try {
-      await signOut(auth);
-      setEditModalOpen(false);
-      setShareModalOpen(false);
-      setCompletionModalOpen(false);
-      setViewingArchivedMatch(null);
-      setActiveMatch((prev) => {
-        if (prev && prev.ownerId !== 'local') {
-          try {
-            localStorage.removeItem(LOCAL_MATCH_STORAGE_KEY);
-          } catch {
-            // Ignore storage errors
-          }
-          return null;
-        }
-        return prev;
-      });
-      setActiveSection('home');
-      setSectionHistory([]);
-      setSyncNotice(null);
-      setSessionExpiredNotice(
-        'Your session ended after 5 minutes of inactivity for your security.'
-      );
-    } catch (err) {
-      console.error('Automatic inactivity sign-out failed:', err);
-    } finally {
-      inactivityLogoutInFlightRef.current = false;
-    }
-  }, [clearStoredLastActivityMs]);
-
   // Auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
-      if (nextUser) {
-        const storedLastActivity = readStoredLastActivityMs();
-        if (
-          storedLastActivity !== null &&
-          Date.now() - storedLastActivity >= SESSION_INACTIVITY_TIMEOUT_MS
-        ) {
-          setUser(null);
-          setAuthReady(true);
-          await triggerInactivityLogout();
-          return;
-        }
-        writeStoredLastActivityMs(Date.now());
-        setSessionExpiredNotice(null);
-      }
-
       setUser(nextUser);
       setAuthReady(true);
       if (nextUser) {
@@ -626,121 +538,7 @@ export default function App() {
       }
     });
     return unsub;
-  }, [readStoredLastActivityMs, triggerInactivityLogout, writeStoredLastActivityMs]);
-
-  // 5-minute inactivity session monitor for signed-in users
-  useEffect(() => {
-    if (!user) {
-      if (inactivityTimerRef.current !== null) {
-        window.clearTimeout(inactivityTimerRef.current);
-        inactivityTimerRef.current = null;
-      }
-      return;
-    }
-
-    const scheduleExpiryCheck = () => {
-      if (inactivityTimerRef.current !== null) {
-        window.clearTimeout(inactivityTimerRef.current);
-        inactivityTimerRef.current = null;
-      }
-      const stored = readStoredLastActivityMs();
-      const effectiveLast = stored !== null ? Math.max(stored, lastActivityMsRef.current) : lastActivityMsRef.current;
-      const elapsed = Date.now() - effectiveLast;
-      if (elapsed >= SESSION_INACTIVITY_TIMEOUT_MS) {
-        void triggerInactivityLogout();
-        return;
-      }
-      const remaining = Math.max(0, SESSION_INACTIVITY_TIMEOUT_MS - elapsed);
-      inactivityTimerRef.current = window.setTimeout(() => {
-        const latestStored = readStoredLastActivityMs();
-        const latestEffective =
-          latestStored !== null
-            ? Math.max(latestStored, lastActivityMsRef.current)
-            : lastActivityMsRef.current;
-        if (Date.now() - latestEffective >= SESSION_INACTIVITY_TIMEOUT_MS) {
-          void triggerInactivityLogout();
-        } else {
-          scheduleExpiryCheck();
-        }
-      }, remaining);
-    };
-
-    const handleUserActivity = () => {
-      const now = Date.now();
-      const stored = readStoredLastActivityMs();
-      const effectiveLast = stored !== null ? Math.max(stored, lastActivityMsRef.current) : lastActivityMsRef.current;
-      if (now - effectiveLast >= SESSION_INACTIVITY_TIMEOUT_MS) {
-        void triggerInactivityLogout();
-        return;
-      }
-      if (now - lastActivityMsRef.current >= 5000) {
-        writeStoredLastActivityMs(now);
-        scheduleExpiryCheck();
-      }
-    };
-
-    const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === 'hidden') return;
-      const stored = readStoredLastActivityMs();
-      const effectiveLast = stored !== null ? Math.max(stored, lastActivityMsRef.current) : lastActivityMsRef.current;
-      if (Date.now() - effectiveLast >= SESSION_INACTIVITY_TIMEOUT_MS) {
-        void triggerInactivityLogout();
-      } else {
-        scheduleExpiryCheck();
-      }
-    };
-
-    const handleStorageSync = (e: StorageEvent) => {
-      if (e.key !== SESSION_LAST_ACTIVITY_STORAGE_KEY) return;
-      if (!e.newValue) return;
-      const parsed = Number(e.newValue);
-      if (Number.isFinite(parsed) && parsed > 0) {
-        lastActivityMsRef.current = parsed;
-        scheduleExpiryCheck();
-      }
-    };
-
-    const initialLast = readStoredLastActivityMs() ?? Date.now();
-    writeStoredLastActivityMs(initialLast);
-    scheduleExpiryCheck();
-
-    const activityEvents: (keyof WindowEventMap)[] = [
-      'pointerdown',
-      'keydown',
-      'touchstart',
-      'scroll',
-      'mousemove',
-      'wheel',
-    ];
-    activityEvents.forEach((evt) =>
-      window.addEventListener(evt, handleUserActivity, { passive: true, capture: true })
-    );
-    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
-    window.addEventListener('focus', handleVisibilityOrFocus);
-    window.addEventListener('storage', handleStorageSync);
-
-    const intervalId = window.setInterval(() => {
-      const stored = readStoredLastActivityMs();
-      const effectiveLast = stored !== null ? Math.max(stored, lastActivityMsRef.current) : lastActivityMsRef.current;
-      if (Date.now() - effectiveLast >= SESSION_INACTIVITY_TIMEOUT_MS) {
-        void triggerInactivityLogout();
-      }
-    }, 15000);
-
-    return () => {
-      if (inactivityTimerRef.current !== null) {
-        window.clearTimeout(inactivityTimerRef.current);
-        inactivityTimerRef.current = null;
-      }
-      window.clearInterval(intervalId);
-      activityEvents.forEach((evt) =>
-        window.removeEventListener(evt, handleUserActivity, { capture: true })
-      );
-      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-      window.removeEventListener('focus', handleVisibilityOrFocus);
-      window.removeEventListener('storage', handleStorageSync);
-    };
-  }, [user, readStoredLastActivityMs, triggerInactivityLogout, writeStoredLastActivityMs]);
+  }, []);
 
   // Real-time Match History subscription (only when authenticated)
   useEffect(() => {
@@ -1248,11 +1046,8 @@ export default function App() {
   const handleGoogleSignIn = async () => {
     setIsSigningIn(true);
     setAuthError(null);
-    setSessionExpiredNotice(null);
-    writeStoredLastActivityMs(Date.now());
     try {
       await signInWithPopup(auth, googleProvider);
-      writeStoredLastActivityMs(Date.now());
       setAuthModalOpen(false);
     } catch (err) {
       const msg =
@@ -1265,8 +1060,6 @@ export default function App() {
 
   const handleSignOut = async () => {
     try {
-      clearStoredLastActivityMs();
-      setSessionExpiredNotice(null);
       await signOut(auth);
       setSyncNotice(null);
     } catch (err) {
@@ -1287,7 +1080,7 @@ export default function App() {
     if (user) {
       setMatchesHistory((prev) =>
         [newMatch, ...prev.filter((m) => m.id !== newMatch.id)].sort(
-          (a, b) => b.updatedAtMs - a.updatedAtMs
+          (a, b) => (b.createdAtMs || b.updatedAtMs) - (a.createdAtMs || a.updatedAtMs)
         )
       );
       void persistMatchToCloud(newMatch, true);
@@ -1316,7 +1109,7 @@ export default function App() {
       if (next.status === 'completed' && isOwnMatch) {
         setMatchesHistory((prevHist) =>
           [next, ...prevHist.filter((m) => m.id !== next.id)].sort(
-            (a, b) => b.updatedAtMs - a.updatedAtMs
+            (a, b) => (b.createdAtMs || b.updatedAtMs) - (a.createdAtMs || a.updatedAtMs)
           )
         );
       }
@@ -1359,6 +1152,35 @@ export default function App() {
     updateActiveAndSync((prev) => {
       const inn = prev.currentInnings === 1 ? prev.innings1 : prev.innings2;
       if (!inn) return prev;
+      const cleanedLower = name.trim().toLowerCase();
+      const returningBatter = inn.batters.find(
+        (b) =>
+          !b.isOut &&
+          b.id !== inn.strikerId &&
+          b.id !== inn.nonStrikerId &&
+          b.name.trim().toLowerCase() === cleanedLower
+      );
+
+      if (returningBatter) {
+        const updated: InningsData = {
+          ...inn,
+          batters: inn.batters.map((b) =>
+            b.id === returningBatter.id ? { ...b, dismissalText: 'not out' } : b
+          ),
+          strikerId: inn.strikerId || returningBatter.id,
+          nonStrikerId: inn.strikerId
+            ? inn.nonStrikerId || returningBatter.id
+            : inn.nonStrikerId,
+        };
+        return {
+          ...prev,
+          ...(prev.currentInnings === 1
+            ? { innings1: updated }
+            : { innings2: updated }),
+          updatedAtMs: Date.now(),
+        };
+      }
+
       const newBatter = createBatter(name, inn.batters.length + 1);
       const updated: InningsData = {
         ...inn,
@@ -1736,7 +1558,7 @@ export default function App() {
 
   const completedMatches = matchesHistory
     .filter((m) => m.status === 'completed')
-    .sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs));
+    .sort((a, b) => (b.createdAtMs || b.updatedAtMs) - (a.createdAtMs || a.updatedAtMs));
 
   const [initialNewMatchTeams, setInitialNewMatchTeams] = useState<{
     teamA: string;
@@ -1805,7 +1627,7 @@ export default function App() {
     shareableMap.set(viewingArchivedMatch.id, viewingArchivedMatch);
   }
   const shareableMatches = Array.from(shareableMap.values()).sort(
-    (a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs)
+    (a, b) => (b.createdAtMs || b.updatedAtMs) - (a.createdAtMs || a.updatedAtMs)
   );
   const activeShareMatch = isSpectatorMode
     ? spectatorMatch
@@ -1842,37 +1664,6 @@ export default function App() {
         />
 
         <main>
-          {sessionExpiredNotice && !user && (
-            <div className="max-w-7xl mx-auto px-3 sm:px-6 pt-3 sm:pt-4">
-              <div
-                role="alert"
-                className="bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm text-amber-900 dark:text-amber-100 shadow-xs"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <p className="truncate sm:whitespace-normal">{sessionExpiredNotice}</p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenAuth('login')}
-                    className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    Log in again
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Dismiss session expired notice"
-                    onClick={() => setSessionExpiredNotice(null)}
-                    className="p-1 text-amber-700 hover:text-amber-950 dark:text-amber-300 dark:hover:text-white rounded-md transition-colors"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
           <AnimatePresence mode="wait" initial={false} onExitComplete={flushPendingScroll}>
             {isSpectatorMode && (
               <motion.div
@@ -1881,15 +1672,15 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -12 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="w-full py-5 sm:py-6 pb-10 space-y-5 sm:space-y-6"
+                className="w-full"
               >
                 {spectatorLoading && !spectatorMatch ? (
-                  <div className="max-w-7xl mx-auto px-3 sm:px-6 space-y-4">
-                    <div className="h-36 bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 animate-pulse" />
-                    <div className="h-64 bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 animate-pulse" />
+                  <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4">
+                    <div className="h-36 bg-white dark:bg-[#0A1735] border border-blue-200/80 dark:border-blue-900/50 rounded-2xl p-6 animate-pulse" />
+                    <div className="h-64 bg-white dark:bg-[#0A1735] border border-blue-200/80 dark:border-blue-900/50 rounded-2xl p-6 animate-pulse" />
                   </div>
                 ) : spectatorError || !spectatorMatch ? (
-                  <div className="max-w-xl mx-auto px-3 sm:px-6 mt-2 space-y-4">
+                  <div className="max-w-xl mx-auto px-3 sm:px-6 py-6 space-y-4">
                     <button
                       type="button"
                       onClick={handleGoBack}
@@ -1899,7 +1690,7 @@ export default function App() {
                     >
                       <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
                     </button>
-                    <div className="bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 sm:p-10 text-center">
+                    <div className="bg-white dark:bg-[#0A1735] border border-blue-200/80 dark:border-blue-900/50 rounded-2xl p-8 sm:p-10 text-center">
                       <h1 className="font-display text-xl font-bold text-[#0A1D3D] dark:text-white">
                         Live Share Unavailable
                       </h1>
@@ -1917,10 +1708,9 @@ export default function App() {
                     </div>
                   </div>
                 ) : (
-                  <>
-                    <div className="max-w-7xl mx-auto px-3 sm:px-6">
-                    <div className="border rounded-2xl overflow-hidden bg-white dark:bg-[#0A1D3D] border-slate-200 dark:border-[#163366] text-slate-900 dark:text-white shadow-sm transition-colors duration-200">
-                      <div className="px-4 pt-4 pb-3.5 sm:px-6 sm:pt-5 sm:pb-4 space-y-3 sm:space-y-3.5">
+                  <div className="w-full">
+                    <div className="w-full border-b bg-white dark:bg-[#0A1D3D] border-slate-200 dark:border-[#163366] text-slate-900 dark:text-white shadow-sm">
+                      <div className="max-w-7xl mx-auto px-4 pt-3.5 pb-3.5 sm:px-6 sm:pt-4 sm:pb-4 space-y-3 sm:space-y-3.5">
                         <div className="flex items-center justify-between gap-2 -mt-1 -mx-1">
                           <button
                             type="button"
@@ -1981,82 +1771,99 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div
-                        role="tablist"
-                        aria-label="Spectator Match Views"
-                        className="flex items-center border-t border-slate-200 dark:border-[#163366] w-full"
-                      >
-                        {(
-                          [
-                            { id: 'live', label: 'Live Score' },
-                            { id: 'scorecard', label: 'Scorecard' },
-                          ] as const
-                        ).map((tab) => {
-                          const isActive = spectatorTab === tab.id;
-                          return (
-                            <button
-                              key={tab.id}
-                              type="button"
-                              role="tab"
-                              aria-selected={isActive}
-                              onClick={() => switchSpectatorTab(tab.id)}
-                              className={`relative flex-1 sm:flex-initial py-2.5 px-4 sm:px-6 text-xs font-semibold bg-transparent transition-colors whitespace-nowrap focus:outline-none ${
-                                isActive
-                                  ? 'text-blue-600 dark:text-blue-300'
-                                  : 'text-slate-500 hover:text-slate-800 dark:text-blue-100/70 dark:hover:text-white'
-                              }`}
-                            >
-                              <span>{tab.label}</span>
-                              {isActive && (
-                                <motion.span
-                                  layoutId="spectator-tab-underline"
-                                  transition={{
-                                    type: 'spring',
-                                    stiffness: 460,
-                                    damping: 36,
-                                  }}
-                                  className="absolute bottom-0 left-0 right-0 h-[2px] bg-blue-600 dark:bg-blue-400"
-                                />
-                              )}
-                            </button>
-                          );
-                        })}
+                      <div className="border-t border-slate-200 dark:border-[#163366] w-full">
+                        <div
+                          role="tablist"
+                          aria-label="Spectator Match Views"
+                          className="max-w-7xl mx-auto flex items-center w-full"
+                        >
+                          {(
+                            [
+                              { id: 'live', label: 'Live Score' },
+                              { id: 'scorecard', label: 'Scorecard' },
+                              { id: 'insights', label: 'Insights' },
+                            ] as const
+                          ).map((tab) => {
+                            const isActive = spectatorTab === tab.id;
+                            return (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                role="tab"
+                                aria-selected={isActive}
+                                onClick={() => switchSpectatorTab(tab.id)}
+                                className={`relative flex-1 sm:flex-initial py-2.5 px-4 sm:px-6 text-xs font-semibold bg-transparent transition-colors whitespace-nowrap focus:outline-none ${
+                                  isActive
+                                    ? 'text-blue-600 dark:text-blue-300'
+                                    : 'text-slate-500 hover:text-slate-800 dark:text-blue-100/70 dark:hover:text-white'
+                                }`}
+                              >
+                                <span>{tab.label}</span>
+                                {isActive && (
+                                  <motion.span
+                                    layoutId="spectator-tab-underline"
+                                    transition={{
+                                      type: 'spring',
+                                      stiffness: 460,
+                                      damping: 36,
+                                    }}
+                                    className="absolute bottom-0 left-0 right-0 h-[2px] bg-blue-600 dark:bg-blue-400"
+                                  />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
+
+                    <div className="w-full pt-4 sm:pt-6 pb-10">
+                      <AnimatePresence mode="wait" initial={false}>
+                        {spectatorTab === 'live' && (
+                          <motion.div
+                            key="spectator-live"
+                            initial={{ opacity: 0, x: spectatorTabDirection * 24 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: -spectatorTabDirection * 24 }}
+                            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                            className="w-full"
+                          >
+                            <LiveScoreTab
+                              match={spectatorMatch}
+                              readOnly
+                              onViewScorecard={() => switchSpectatorTab('scorecard')}
+                            />
+                          </motion.div>
+                        )}
+
+                        {spectatorTab === 'scorecard' && (
+                          <motion.div
+                            key="spectator-scorecard"
+                            initial={{ opacity: 0, x: spectatorTabDirection * 24 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: -spectatorTabDirection * 24 }}
+                            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                            className="w-full"
+                          >
+                            <ScorecardTab match={spectatorMatch} />
+                          </motion.div>
+                        )}
+
+                        {spectatorTab === 'insights' && (
+                          <motion.div
+                            key="spectator-insights"
+                            initial={{ opacity: 0, x: spectatorTabDirection * 24 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: -spectatorTabDirection * 24 }}
+                            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                            className="w-full"
+                          >
+                            <MatchInsightsTab key={spectatorMatch.id} match={spectatorMatch} />
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
                     </div>
-
-                    <AnimatePresence mode="wait" initial={false}>
-                      {spectatorTab === 'live' && (
-                        <motion.div
-                          key="spectator-live"
-                          initial={{ opacity: 0, x: spectatorTabDirection * 24 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          exit={{ opacity: 0, x: -spectatorTabDirection * 24 }}
-                          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                          className="max-w-7xl mx-auto px-3 sm:px-6"
-                        >
-                          <LiveScoreTab
-                            match={spectatorMatch}
-                            readOnly
-                            onViewScorecard={() => switchSpectatorTab('scorecard')}
-                          />
-                        </motion.div>
-                      )}
-
-                      {spectatorTab === 'scorecard' && (
-                        <motion.div
-                          key="spectator-scorecard"
-                          initial={{ opacity: 0, x: spectatorTabDirection * 24 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          exit={{ opacity: 0, x: -spectatorTabDirection * 24 }}
-                          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                          className="w-full"
-                        >
-                          <ScorecardTab match={spectatorMatch} />
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </>
+                  </div>
                 )}
               </motion.div>
             )}
@@ -2525,278 +2332,296 @@ export default function App() {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -sectionDirection * 28 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="w-full py-4 sm:py-6 pb-10 space-y-4 sm:space-y-6"
+                className="w-full"
               >
-                {/* Match Context Header — aligned with Completed Match header UI */}
-                <div className="max-w-7xl mx-auto px-3 sm:px-6">
-                <div className="border rounded-2xl overflow-hidden bg-white dark:bg-[#0A1D3D] border-slate-200 dark:border-[#163366] text-slate-900 dark:text-white shadow-sm transition-colors duration-200">
-                  <div className="px-4 pt-4 pb-3.5 sm:px-6 sm:pt-5 sm:pb-4 space-y-3 sm:space-y-3.5">
-                    <div className="flex items-center justify-between gap-2 -mt-1 -mx-1">
-                      <button
-                        type="button"
-                        onClick={handleGoBack}
-                        aria-label="Go back"
-                        title="Go back"
-                        className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
-                      >
-                        <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
-                      </button>
-                      <div className="flex items-center gap-1.5 sm:gap-2">
-                        {isPartnerActiveMatch ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-400/30 text-[11px] sm:text-xs font-semibold whitespace-nowrap">
-                            <Handshake className="w-3.5 h-3.5 shrink-0" />
-                            <span>Co-Scoring Partner&apos;s Match</span>
-                          </span>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleToggleMatchVisibility(
-                                  activeLiveMatch,
-                                  activeLiveMatch.visibility === 'private' ? 'public' : 'private'
-                                )
-                              }
-                              title={
-                                activeLiveMatch.visibility === 'private'
-                                  ? 'Private match (hidden from partners) — Click to make Public'
-                                  : 'Public match (visible to partners) — Click to make Private'
-                              }
-                              className={`px-2.5 py-1 sm:px-3 sm:py-1.5 border text-[11px] sm:text-xs font-semibold rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
-                                activeLiveMatch.visibility === 'private'
-                                  ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700'
-                                  : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 dark:text-blue-200 dark:border-blue-700/60'
-                              }`}
-                            >
-                              {activeLiveMatch.visibility === 'private' ? (
-                                <Lock className="w-3.5 h-3.5" />
-                              ) : (
-                                <Globe className="w-3.5 h-3.5" />
-                              )}
-                              <span>
-                                {activeLiveMatch.visibility === 'private' ? 'Private' : 'Public'}
-                              </span>
-                            </button>
-                            {activeLiveMatch.status !== 'completed' && (
+                <div className="w-full">
+                  {/* Match Context Header — matched to Completed Match History header UI */}
+                  <div className="w-full border-b bg-white dark:bg-[#0A1D3D] border-slate-200 dark:border-[#163366] text-slate-900 dark:text-white shadow-sm">
+                    <div className="max-w-7xl mx-auto px-4 pt-3.5 pb-3.5 sm:px-6 sm:pt-4 sm:pb-4 space-y-3 sm:space-y-3.5">
+                      <div className="flex items-center justify-between gap-2 -mt-1 -mx-1">
+                        <button
+                          type="button"
+                          onClick={handleGoBack}
+                          aria-label="Go back"
+                          title="Go back"
+                          className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
+                        >
+                          <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+                        </button>
+                        <div className="flex items-center gap-1.5">
+                          {isPartnerActiveMatch ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-400/30 text-[11px] font-semibold whitespace-nowrap">
+                              <Handshake className="w-3.5 h-3.5 shrink-0" />
+                              <span>Co-Scoring Partner&apos;s Match</span>
+                            </span>
+                          ) : (
+                            <>
                               <button
                                 type="button"
-                                onClick={() => setEditModalOpen(true)}
-                                className="px-2.5 py-1 sm:px-3 sm:py-1.5 bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-[#0A1D3D] border border-slate-200 hover:border-blue-300 dark:bg-white/10 dark:hover:bg-blue-500/25 dark:text-white dark:hover:text-blue-100 dark:border-white/15 dark:hover:border-blue-400/40 text-[11px] sm:text-xs font-medium rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                                onClick={() =>
+                                  handleToggleMatchVisibility(
+                                    activeLiveMatch,
+                                    activeLiveMatch.visibility === 'private' ? 'public' : 'private'
+                                  )
+                                }
+                                title={
+                                  activeLiveMatch.visibility === 'private'
+                                    ? 'Private match (hidden from partners) — Click to make Public'
+                                    : 'Public match (visible to partners) — Click to make Private'
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                                  activeLiveMatch.visibility === 'private'
+                                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700'
+                                    : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 dark:text-blue-300 dark:border-blue-800/80'
+                                }`}
                               >
-                                <Pencil className="w-3.5 h-3.5" />
-                                <span>Edit Match</span>
+                                {activeLiveMatch.visibility === 'private' ? (
+                                  <Lock className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Globe className="w-3.5 h-3.5" />
+                                )}
+                                <span>
+                                  {activeLiveMatch.visibility === 'private' ? 'Private' : 'Public'}
+                                </span>
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              aria-label={`Share ${activeLiveMatch.title}`}
-                              title={activeLiveMatch.isShared ? 'Public link active — Share live match' : 'Share live match'}
-                              onClick={() => handleOpenMatchShare(activeLiveMatch)}
-                              className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
-                            >
-                              <Share2 className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-4">
-                      <div className="min-w-0">
-                        <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-slate-500 dark:text-blue-100/80 whitespace-nowrap overflow-hidden">
-                          <span className="font-semibold text-[#0A1D3D] dark:text-white shrink-0">
-                            {activeLiveMatch.format === 'CUSTOM'
-                              ? 'Custom'
-                              : activeLiveMatch.format}
-                          </span>
-                          <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
-                          <span className="shrink-0">{activeLiveMatch.oversLimit} Ov</span>
-                          {activeLiveMatch.venue && (
-                            <>
-                              <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
-                              <span className="min-w-0 truncate">{activeLiveMatch.venue}</span>
-                            </>
-                          )}
-                          <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
-                          <span className="shrink-0">
-                            {activeLiveMatch.status === 'completed' ? (
-                              'Final'
-                            ) : (
-                              <span className="inline-flex items-center px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-500 text-white shadow-[0_0_10px_rgba(16,185,129,0.5)] border border-emerald-300">
-                                Live
-                              </span>
-                            )}
-                          </span>
-                        </div>
-                        <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#0A1D3D] dark:text-white truncate">
-                          {activeLiveMatch.title}
-                        </h1>
-                      </div>
-
-                      {/* Match Lifecycle Actions */}
-                      <div className="flex flex-wrap items-center gap-1.5 shrink-0 md:pb-0.5">
-                        {!user && (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenAuth('login')}
-                            className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-[#0A1D3D] border border-slate-200 hover:border-blue-300 dark:bg-white/10 dark:hover:bg-blue-500/25 dark:text-white dark:hover:text-blue-100 dark:border-white/15 dark:hover:border-blue-400/40 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors whitespace-nowrap"
-                          >
-                            Sign in to Save History
-                          </button>
-                        )}
-
-                        {activeLiveMatch.status !== 'completed' &&
-                          activeLiveMatch.currentInnings === 1 &&
-                          !activeLiveMatch.innings1.isCompleted && (
-                            <button
-                              type="button"
-                              onClick={handleEndFirstInnings}
-                              className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-[#0A1D3D] border border-slate-200 hover:border-blue-300 dark:bg-white/10 dark:hover:bg-blue-500/25 dark:text-white dark:hover:text-blue-100 dark:border-white/15 dark:hover:border-blue-400/40 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors whitespace-nowrap"
-                            >
-                              End 1st Innings
-                            </button>
-                          )}
-
-                        {activeLiveMatch.status !== 'completed' && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={handleCompleteMatchEarly}
-                              className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-blue-600 hover:bg-blue-700 text-white dark:bg-white dark:hover:bg-blue-100 dark:text-[#0A1D3D] text-[10px] sm:text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
-                            >
-                              Finish Match
-                            </button>
-
-                            {!isPartnerActiveMatch &&
-                              (confirmDeleteActive ? (
-                                <div className="flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    disabled={isDeletingActive}
-                                    onClick={async () => {
-                                      setIsDeletingActive(true);
-                                      await handleDeleteHistoryMatch(activeLiveMatch.id);
-                                      setIsDeletingActive(false);
-                                    }}
-                                    className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white text-[10px] sm:text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
-                                  >
-                                    {isDeletingActive ? 'Deleting...' : 'Confirm Delete'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={isDeletingActive}
-                                    onClick={() => setConfirmDeleteActive(false)}
-                                    className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-white/10 dark:hover:bg-white/20 dark:text-white dark:border-white/15 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors whitespace-nowrap"
-                                  >
-                                    Cancel
-                                  </button>
-                                </div>
-                              ) : (
+                              {activeLiveMatch.status !== 'completed' && (
                                 <button
                                   type="button"
-                                  onClick={() => setConfirmDeleteActive(true)}
-                                  className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 dark:bg-red-500/15 dark:hover:bg-red-500/25 dark:text-red-200 dark:hover:text-white dark:border-red-400/30 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+                                  onClick={() => setEditModalOpen(true)}
+                                  className="px-2.5 py-1 bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-[#0A1D3D] border border-slate-200 hover:border-blue-300 dark:bg-white/10 dark:hover:bg-blue-500/25 dark:text-white dark:hover:text-blue-100 dark:border-white/15 dark:hover:border-blue-400/40 text-[11px] font-medium rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
                                 >
-                                  <Trash2 className="w-3 h-3" />
-                                  <span>Delete Match</span>
+                                  <Pencil className="w-3.5 h-3.5" />
+                                  <span>Edit Match</span>
                                 </button>
-                              ))}
-                          </>
-                        )}
+                              )}
+                              <button
+                                type="button"
+                                aria-label={`Share ${activeLiveMatch.title}`}
+                                title={activeLiveMatch.isShared ? 'Public link active — Share live match' : 'Share live match'}
+                                onClick={() => handleOpenMatchShare(activeLiveMatch)}
+                                className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
+                              >
+                                <Share2 className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </div>
+
+                      <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-4">
+                        <div className="min-w-0">
+                          <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-slate-500 dark:text-blue-100/80 whitespace-nowrap overflow-hidden">
+                            <span className="font-semibold text-[#0A1D3D] dark:text-white shrink-0">
+                              {activeLiveMatch.format === 'CUSTOM'
+                                ? 'Custom'
+                                : activeLiveMatch.format}
+                            </span>
+                            <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
+                            <span className="shrink-0">{activeLiveMatch.oversLimit} Ov</span>
+                            {activeLiveMatch.venue && (
+                              <>
+                                <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
+                                <span className="min-w-0 truncate">{activeLiveMatch.venue}</span>
+                              </>
+                            )}
+                            <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
+                            <span className="shrink-0">
+                              {activeLiveMatch.status === 'completed' ? (
+                                'Final'
+                              ) : (
+                                <span className="inline-flex items-center px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-500 text-white shadow-[0_0_10px_rgba(16,185,129,0.5)] border border-emerald-300">
+                                  Live
+                                </span>
+                              )}
+                            </span>
+                          </div>
+                          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#0A1D3D] dark:text-white truncate">
+                            {activeLiveMatch.title}
+                          </h1>
+                        </div>
+
+                        {/* Match Lifecycle Actions */}
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0 md:pb-0.5">
+                          {!user && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAuth('login')}
+                              className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-[#0A1D3D] border border-slate-200 hover:border-blue-300 dark:bg-white/10 dark:hover:bg-blue-500/25 dark:text-white dark:hover:text-blue-100 dark:border-white/15 dark:hover:border-blue-400/40 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors whitespace-nowrap"
+                            >
+                              Sign in to Save History
+                            </button>
+                          )}
+
+                          {activeLiveMatch.status !== 'completed' &&
+                            activeLiveMatch.currentInnings === 1 &&
+                            !activeLiveMatch.innings1.isCompleted && (
+                              <button
+                                type="button"
+                                onClick={handleEndFirstInnings}
+                                className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-[#0A1D3D] border border-slate-200 hover:border-blue-300 dark:bg-white/10 dark:hover:bg-blue-500/25 dark:text-white dark:hover:text-blue-100 dark:border-white/15 dark:hover:border-blue-400/40 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors whitespace-nowrap"
+                              >
+                                End 1st Innings
+                              </button>
+                            )}
+
+                          {activeLiveMatch.status !== 'completed' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={handleCompleteMatchEarly}
+                                className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-blue-600 hover:bg-blue-700 text-white dark:bg-white dark:hover:bg-blue-100 dark:text-[#0A1D3D] text-[10px] sm:text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
+                              >
+                                Finish Match
+                              </button>
+
+                              {!isPartnerActiveMatch &&
+                                (confirmDeleteActive ? (
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={isDeletingActive}
+                                      onClick={async () => {
+                                        setIsDeletingActive(true);
+                                        await handleDeleteHistoryMatch(activeLiveMatch.id);
+                                        setIsDeletingActive(false);
+                                      }}
+                                      className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white text-[10px] sm:text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
+                                    >
+                                      {isDeletingActive ? 'Deleting...' : 'Confirm Delete'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isDeletingActive}
+                                      onClick={() => setConfirmDeleteActive(false)}
+                                      className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-white/10 dark:hover:bg-white/20 dark:text-white dark:border-white/15 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors whitespace-nowrap"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteActive(true)}
+                                    className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 dark:bg-red-500/15 dark:hover:bg-red-500/25 dark:text-red-200 dark:hover:text-white dark:border-red-400/30 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                    <span>Delete Match</span>
+                                  </button>
+                                ))}
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      {syncNotice && (
+                        <p className="text-xs text-amber-700 dark:text-amber-300">{syncNotice}</p>
+                      )}
                     </div>
 
-                    {syncNotice && (
-                      <p className="text-xs text-amber-700 dark:text-amber-300">{syncNotice}</p>
-                    )}
+                    {/* Full-bleed Navigation Bar: Live Score & Scorecard */}
+                    <div className="border-t border-slate-200 dark:border-[#163366] w-full">
+                      <div
+                        role="tablist"
+                        aria-label="Match Scoring Views"
+                        className="max-w-7xl mx-auto flex items-center w-full"
+                      >
+                        {(
+                          [
+                            { id: 'live', label: 'Live Score' },
+                            { id: 'scorecard', label: 'Scorecard' },
+                            { id: 'insights', label: 'Insights' },
+                          ] as const
+                        ).map((tab) => {
+                          const isActive = scoringTab === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={isActive}
+                              onClick={() => switchScoringTab(tab.id)}
+                              className={`relative flex-1 sm:flex-initial py-2.5 px-4 sm:px-6 text-xs font-semibold bg-transparent transition-colors whitespace-nowrap focus:outline-none ${
+                                isActive
+                                  ? 'text-blue-600 dark:text-blue-300'
+                                  : 'text-slate-500 hover:text-slate-800 dark:text-blue-100/70 dark:hover:text-white'
+                              }`}
+                            >
+                              <span>{tab.label}</span>
+                              {isActive && (
+                                <motion.span
+                                  layoutId="scoring-tab-underline"
+                                  transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                                  className="absolute bottom-0 left-0 right-0 h-[2px] bg-blue-600 dark:bg-blue-400"
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Flush 0-margin Navigation Bar: Live Score & Scorecard */}
-                  <div
-                    role="tablist"
-                    aria-label="Match Scoring Views"
-                    className="flex items-center border-t border-slate-200 dark:border-[#163366] w-full"
-                  >
-                    {(
-                      [
-                        { id: 'live', label: 'Live Score' },
-                        { id: 'scorecard', label: 'Scorecard' },
-                      ] as const
-                    ).map((tab) => {
-                      const isActive = scoringTab === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={isActive}
-                          onClick={() => switchScoringTab(tab.id)}
-                          className={`relative flex-1 sm:flex-initial py-2.5 px-4 sm:px-6 text-xs font-semibold bg-transparent transition-colors whitespace-nowrap focus:outline-none ${
-                            isActive
-                              ? 'text-blue-600 dark:text-blue-300'
-                              : 'text-slate-500 hover:text-slate-800 dark:text-blue-100/70 dark:hover:text-white'
-                          }`}
+                  {/* Active Tab Panel with Sliding Content Transition */}
+                  <div className="w-full pt-4 sm:pt-6 pb-10">
+                    <AnimatePresence mode="wait" initial={false}>
+                      {scoringTab === 'live' && (
+                        <motion.div
+                          key="tab-live"
+                          initial={{ opacity: 0, x: tabDirection * 24 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          exit={{ opacity: 0, x: -tabDirection * 24 }}
+                          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                          className="w-full"
                         >
-                          <span>{tab.label}</span>
-                          {isActive && (
-                            <motion.span
-                              layoutId="scoring-tab-underline"
-                              transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                              className="absolute bottom-0 left-0 right-0 h-[2px] bg-blue-600 dark:bg-blue-400"
-                            />
-                          )}
-                        </button>
-                      );
-                    })}
+                          <LiveScoreTab
+                            match={activeLiveMatch}
+                            matches={shareableMatches}
+                            onRecordBall={handleRecordBall}
+                            onUndoBall={handleUndoBall}
+                            onSwapStrike={handleSwapStrike}
+                            onAddBatter={handleAddBatter}
+                            onSelectBowler={handleSelectBowler}
+                            onStartSecondInnings={handleStartSecondInnings}
+                            onViewScorecard={() => switchScoringTab('scorecard')}
+                            onNewMatch={() => {
+                              setInitialNewMatchTeams(null);
+                              navigateSection('start_match');
+                            }}
+                          />
+                        </motion.div>
+                      )}
+
+                      {scoringTab === 'scorecard' && (
+                        <motion.div
+                          key="tab-scorecard"
+                          initial={{ opacity: 0, x: tabDirection * 24 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          exit={{ opacity: 0, x: -tabDirection * 24 }}
+                          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                          className="w-full"
+                        >
+                          <ScorecardTab
+                            match={activeLiveMatch}
+                            onEditPlayerName={handleEditPlayerName}
+                          />
+                        </motion.div>
+                      )}
+
+                      {scoringTab === 'insights' && (
+                        <motion.div
+                          key="tab-insights"
+                          initial={{ opacity: 0, x: tabDirection * 24 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          exit={{ opacity: 0, x: -tabDirection * 24 }}
+                          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                          className="w-full"
+                        >
+                          <MatchInsightsTab key={activeLiveMatch.id} match={activeLiveMatch} />
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
                 </div>
-                </div>
-
-                {/* Active Tab Panel with Sliding Content Transition */}
-                <AnimatePresence mode="wait" initial={false}>
-                  {scoringTab === 'live' && (
-                    <motion.div
-                      key="tab-live"
-                      initial={{ opacity: 0, x: tabDirection * 24 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={{ opacity: 0, x: -tabDirection * 24 }}
-                      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                      className="max-w-7xl mx-auto px-3 sm:px-6"
-                    >
-                      <LiveScoreTab
-                        match={activeLiveMatch}
-                        matches={shareableMatches}
-                        onRecordBall={handleRecordBall}
-                        onUndoBall={handleUndoBall}
-                        onSwapStrike={handleSwapStrike}
-                        onAddBatter={handleAddBatter}
-                        onSelectBowler={handleSelectBowler}
-                        onStartSecondInnings={handleStartSecondInnings}
-                        onViewScorecard={() => switchScoringTab('scorecard')}
-                        onNewMatch={() => {
-                          setInitialNewMatchTeams(null);
-                          navigateSection('start_match');
-                        }}
-                      />
-                    </motion.div>
-                  )}
-
-                  {scoringTab === 'scorecard' && (
-                    <motion.div
-                      key="tab-scorecard"
-                      initial={{ opacity: 0, x: tabDirection * 24 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={{ opacity: 0, x: -tabDirection * 24 }}
-                      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                      className="w-full"
-                    >
-                      <ScorecardTab
-                        match={activeLiveMatch}
-                        onEditPlayerName={handleEditPlayerName}
-                      />
-                    </motion.div>
-                  )}
-                </AnimatePresence>
               </motion.div>
             )}
           </AnimatePresence>

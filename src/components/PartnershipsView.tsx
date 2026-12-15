@@ -289,7 +289,7 @@ export function PartnershipsView({
         const mB = m.teamBName.toLowerCase();
         return (mA === tA && mB === tB) || (mA === tB && mB === tA);
       })
-      .sort((a, b) => (b.updatedAtMs || b.createdAtMs) - (a.updatedAtMs || a.createdAtMs));
+      .sort((a, b) => (b.createdAtMs || b.updatedAtMs) - (a.createdAtMs || a.updatedAtMs));
 
     let winsA = 0;
     let winsB = 0;
@@ -883,7 +883,11 @@ export function PartnershipsView({
                               {displayHeading}
                             </p>
                             <p className="text-xs font-mono text-slate-600 dark:text-slate-300 mt-1 truncate">
-                              {r.teamA} {stats.winsA} – {stats.winsB} {r.teamB}
+                              {r.teamA}{' '}
+                              <span className="font-bold text-blue-700 dark:text-blue-400">{stats.winsA}</span>
+                              {' – '}
+                              <span className="font-bold text-orange-600 dark:text-orange-400">{stats.winsB}</span>{' '}
+                              {r.teamB}
                               {stats.ties > 0 ? ` (${stats.ties} tie${stats.ties > 1 ? 's' : ''})` : ''}
                             </p>
                           </div>
@@ -1112,7 +1116,7 @@ export function PartnershipsView({
                                 <p className="font-display text-xs sm:text-base font-bold text-[#0A1D3D] dark:text-white truncate">
                                   {r.teamB}
                                 </p>
-                                <p className="font-mono text-xl sm:text-2xl font-black text-sky-700 dark:text-sky-300 tabular-nums">
+                                <p className="font-mono text-xl sm:text-2xl font-black text-orange-600 dark:text-orange-400 tabular-nums">
                                   {stats.winsB}{' '}
                                   <span className="text-[11px] sm:text-xs font-normal text-slate-500">wins</span>
                                 </p>
@@ -1124,7 +1128,7 @@ export function PartnershipsView({
 
                             {stats.completedCount > 0 ? (
                               <div className="space-y-1">
-                                <div className="h-2 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden flex">
+                                <div className="h-2.5 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden flex">
                                   <div
                                     style={{ width: `${winPctA}%` }}
                                     className="bg-blue-600 dark:bg-blue-500 transition-all duration-300"
@@ -1132,18 +1136,18 @@ export function PartnershipsView({
                                   />
                                   <div
                                     style={{ width: `${winPctB}%` }}
-                                    className="bg-sky-500 dark:bg-sky-400 transition-all duration-300"
+                                    className="bg-orange-500 dark:bg-orange-400 transition-all duration-300"
                                     title={`${r.teamB}: ${winPctB}%`}
                                   />
                                 </div>
-                                <div className="flex justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                                  <span>{winPctA}%</span>
+                                <div className="flex justify-between text-[10px] font-mono">
+                                  <span className="font-semibold text-blue-700 dark:text-blue-400">{winPctA}%</span>
                                   {stats.ties > 0 && (
-                                    <span>
+                                    <span className="text-slate-500 dark:text-slate-400">
                                       {stats.ties} tie{stats.ties > 1 ? 's' : ''}
                                     </span>
                                   )}
-                                  <span>{winPctB}%</span>
+                                  <span className="font-semibold text-orange-600 dark:text-orange-400">{winPctB}%</span>
                                 </div>
                               </div>
                             ) : (
