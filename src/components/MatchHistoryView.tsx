@@ -215,6 +215,7 @@ export function MatchHistoryView({
               <option value="T10">T10</option>
               <option value="T20">T20</option>
               <option value="ODI">ODI</option>
+              <option value="TEST">Test Match</option>
               <option value="CUSTOM">Custom</option>
             </select>
 

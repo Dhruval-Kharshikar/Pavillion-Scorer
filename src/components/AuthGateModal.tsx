@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { FormErrorBanner } from './FormErrorBanner';
 
@@ -136,8 +136,18 @@ export function AuthGateModal({
               type="checkbox"
               checked={rememberHint}
               onChange={(e) => setRememberHint(e.target.checked)}
-              className="rounded border-slate-300 dark:border-slate-700 text-[#0A1D3D] focus:ring-blue-800"
+              className="peer sr-only"
             />
+            <span
+              aria-hidden="true"
+              className={`h-4 w-4 shrink-0 rounded-[5px] border flex items-center justify-center transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500/40 ${
+                rememberHint
+                  ? 'bg-blue-600 border-blue-600 dark:bg-blue-500 dark:border-blue-500 text-white'
+                  : 'bg-blue-100/70 border-blue-500 dark:bg-blue-950/70 dark:border-blue-400 text-blue-600 dark:text-blue-400'
+              }`}
+            >
+              {rememberHint && <Check className="w-3 h-3 stroke-[3]" />}
+            </span>
             <span>Sync live scorecards and completed match history automatically</span>
           </label>
         </div>

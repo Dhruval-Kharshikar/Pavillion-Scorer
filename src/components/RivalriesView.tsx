@@ -10,11 +10,11 @@ import {
   PlusCircle,
   Swords,
   Trash2,
-  Trophy,
   X,
 } from 'lucide-react';
 import { CricketMatch, Rivalry } from '../types/cricket';
 import { getRivalryDisplayHeading, getShortTeamName } from '../utils/scoringEngine';
+import { getRivalryHeadToHead, RivalrySummaryCard } from './RivalrySummaryCard';
 
 interface RivalriesViewProps {
   user: User | null;
@@ -95,59 +95,13 @@ export function RivalriesView({
     });
   }, [matches, rivalries]);
 
-  const getRivalryStats = (r: Rivalry) => {
-    const tA = r.teamA.toLowerCase();
-    const tB = r.teamB.toLowerCase();
-
-    const rivalryMatches = matches
-      .filter((m) => {
-        const mA = m.teamAName.toLowerCase();
-        const mB = m.teamBName.toLowerCase();
-        return (mA === tA && mB === tB) || (mA === tB && mB === tA);
-      })
-      .sort((a, b) => (b.createdAtMs || b.updatedAtMs) - (a.createdAtMs || a.updatedAtMs));
-
-    let winsA = 0;
-    let winsB = 0;
-    let ties = 0;
-    let highA = 0;
-    let highB = 0;
-
-    rivalryMatches.forEach((m) => {
-      if (m.status !== 'completed' || !m.innings2) return;
-
-      const inn1Team = m.innings1.battingTeam.toLowerCase();
-      const inn2Team = m.innings2.battingTeam.toLowerCase();
-
-      const runsInn1 = m.innings1.runs;
-      const runsInn2 = m.innings2.runs;
-
-      if (inn1Team === tA) highA = Math.max(highA, runsInn1);
-      if (inn1Team === tB) highB = Math.max(highB, runsInn1);
-      if (inn2Team === tA) highA = Math.max(highA, runsInn2);
-      if (inn2Team === tB) highB = Math.max(highB, runsInn2);
-
-      if (runsInn1 > runsInn2) {
-        if (inn1Team === tA) winsA++;
-        else if (inn1Team === tB) winsB++;
-      } else if (runsInn2 > runsInn1) {
-        if (inn2Team === tA) winsA++;
-        else if (inn2Team === tB) winsB++;
-      } else {
-        ties++;
-      }
+  const rivalryStatsById = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof getRivalryHeadToHead>>();
+    rivalries.forEach((r) => {
+      map.set(r.id, getRivalryHeadToHead(r, matches));
     });
-
-    return {
-      totalPlayed: rivalryMatches.length,
-      completedCount: winsA + winsB + ties,
-      winsA,
-      winsB,
-      ties,
-      highA,
-      highB,
-    };
-  };
+    return map;
+  }, [rivalries, matches]);
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -333,11 +287,8 @@ export function RivalriesView({
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {rivalries.map((r) => {
-              const stats = getRivalryStats(r);
+              const stats = rivalryStatsById.get(r.id) ?? getRivalryHeadToHead(r, matches);
               const displayHeading = getRivalryDisplayHeading(r, matches);
-              const totalGames = stats.completedCount || 1;
-              const winPctA = Math.round((stats.winsA / totalGames) * 100);
-              const winPctB = Math.round((stats.winsB / totalGames) * 100);
 
               return (
                 <div
@@ -369,65 +320,7 @@ export function RivalriesView({
                       </button>
                     </div>
 
-                    <div className="bg-blue-50/50 dark:bg-[#07132B] border border-blue-100 dark:border-blue-900/50 rounded-xl p-3 sm:p-4 space-y-2.5 sm:space-y-3">
-                      <div className="grid grid-cols-2 gap-3 sm:gap-4">
-                        <div className="space-y-0.5 sm:space-y-1">
-                          <p className="font-display text-xs sm:text-base font-bold text-[#0A1D3D] dark:text-white truncate">
-                            {r.teamA}
-                          </p>
-                          <p className="font-mono text-xl sm:text-2xl font-black text-blue-700 dark:text-blue-400 tabular-nums">
-                            {stats.winsA}{' '}
-                            <span className="text-[11px] sm:text-xs font-normal text-slate-500">wins</span>
-                          </p>
-                          <p className="text-[10px] sm:text-[11px] text-slate-500 font-mono">
-                            High: {stats.highA || '—'}
-                          </p>
-                        </div>
-
-                        <div className="space-y-0.5 sm:space-y-1 text-right">
-                          <p className="font-display text-xs sm:text-base font-bold text-[#0A1D3D] dark:text-white truncate">
-                            {r.teamB}
-                          </p>
-                          <p className="font-mono text-xl sm:text-2xl font-black text-orange-600 dark:text-orange-400 tabular-nums">
-                            {stats.winsB}{' '}
-                            <span className="text-[11px] sm:text-xs font-normal text-slate-500">wins</span>
-                          </p>
-                          <p className="text-[10px] sm:text-[11px] text-slate-500 font-mono">
-                            High: {stats.highB || '—'}
-                          </p>
-                        </div>
-                      </div>
-
-                      {stats.completedCount > 0 ? (
-                        <div className="space-y-1">
-                          <div className="h-2.5 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden flex">
-                            <div
-                              style={{ width: `${winPctA}%` }}
-                              className="bg-blue-600 dark:bg-blue-500 transition-all duration-300"
-                              title={`${r.teamA}: ${winPctA}%`}
-                            />
-                            <div
-                              style={{ width: `${winPctB}%` }}
-                              className="bg-orange-500 dark:bg-orange-400 transition-all duration-300"
-                              title={`${r.teamB}: ${winPctB}%`}
-                            />
-                          </div>
-                          <div className="flex justify-between text-[10px] font-mono">
-                            <span className="font-semibold text-blue-700 dark:text-blue-400">{winPctA}%</span>
-                            {stats.ties > 0 && (
-                              <span className="text-slate-500 dark:text-slate-400">
-                                {stats.ties} tie{stats.ties > 1 ? 's' : ''}
-                              </span>
-                            )}
-                            <span className="font-semibold text-orange-600 dark:text-orange-400">{winPctB}%</span>
-                          </div>
-                        </div>
-                      ) : (
-                        <p className="text-[11px] text-slate-400 dark:text-slate-500 text-center">
-                          No completed matches recorded yet between these teams.
-                        </p>
-                      )}
-                    </div>
+                    <RivalrySummaryCard teamA={r.teamA} teamB={r.teamB} stats={stats} />
                   </div>
 
                   <div className="pt-3 sm:pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2.5 sm:gap-3">
@@ -437,7 +330,7 @@ export function RivalriesView({
                       className="min-h-[36px] sm:min-h-[38px] px-3 sm:px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] sm:text-xs font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
                     >
                       <BarChart3 className="w-3.5 h-3.5" />
-                      <span>Player Comparison</span>
+                      <span>View More</span>
                     </button>
 
                     <button

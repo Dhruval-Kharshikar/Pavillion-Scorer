@@ -2,16 +2,22 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   ArrowLeft,
+  Flag,
   Globe,
   Handshake,
   Lock,
+  LogIn,
+  MoreVertical,
   Pencil,
   PlusCircle,
   Share2,
+  Square,
   Trash2,
+  Trophy,
 } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { AuthGateModal } from './components/AuthGateModal';
+import { DayCompletedModal } from './components/DayCompletedModal';
 import { EditMatchModal } from './components/EditMatchModal';
 import { HomeDashboard } from './components/HomeDashboard';
 import { LandingPage } from './components/LandingPage';
@@ -53,23 +59,41 @@ import {
 import {
   CricketMatch,
   InningsData,
+  InningsNumber,
+  MatchOutcome,
   MatchVisibility,
   NewMatchConfig,
   Partnership,
   Rivalry,
 } from './types/cricket';
 import {
+  advanceSession,
   applyBallToMatch,
+  calcRunRate,
+  completeMatchWithOutcome,
   computeLiveResultText,
   createBatter,
   createBowler,
-  createInitialInnings,
   createNewMatch,
+  declareCurrentInnings,
   EditMatchDetailsInput,
+  endCurrentDay,
+  endCurrentInnings,
+  formatInningsScore,
+  formatOvers,
+  getActiveInnings,
+  getFormatDisplayLabel,
+  getLeadTrailText,
+  getOversLimitForInnings,
   getShortTeamName,
+  getTargetScoreForInnings,
+  isTestMatch,
   makeId,
   RecordBallInput,
   renamePlayerInMatch,
+  setInningsOnMatch,
+  startNextDay,
+  startNextInnings,
   undoLastBallInMatch,
   updateMatchDetails,
 } from './utils/scoringEngine';
@@ -168,8 +192,41 @@ export default function App() {
 
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [completionModalOpen, setCompletionModalOpen] = useState(false);
+  const [dayCompletedModalOpen, setDayCompletedModalOpen] = useState(false);
+  const [showTestFinishOptions, setShowTestFinishOptions] = useState(false);
   const [confirmDeleteActive, setConfirmDeleteActive] = useState(false);
   const [isDeletingActive, setIsDeletingActive] = useState(false);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [confirmDeclareInMenu, setConfirmDeclareInMenu] = useState(false);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!headerMenuOpen) {
+      setShowTestFinishOptions(false);
+      setConfirmDeleteActive(false);
+      setConfirmDeclareInMenu(false);
+      return;
+    }
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        headerMenuRef.current &&
+        !headerMenuRef.current.contains(event.target as Node)
+      ) {
+        setHeaderMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setHeaderMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [headerMenuOpen]);
 
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [shareSelectedMatchId, setShareSelectedMatchId] = useState<string | null>(null);
@@ -706,10 +763,18 @@ export default function App() {
             prev.status === remoteMatch.status &&
             prev.currentInnings === remoteMatch.currentInnings &&
             prev.resultText === remoteMatch.resultText &&
+            prev.matchOutcome === remoteMatch.matchOutcome &&
             prev.visibility === remoteMatch.visibility &&
             prev.isShared === remoteMatch.isShared &&
+            prev.currentDay === remoteMatch.currentDay &&
+            prev.currentSessionIndex === remoteMatch.currentSessionIndex &&
+            prev.isDayCompleted === remoteMatch.isDayCompleted &&
+            prev.dayBallsBowled === remoteMatch.dayBallsBowled &&
+            prev.followOnPending === remoteMatch.followOnPending &&
             prev.innings1.balls.length === remoteMatch.innings1.balls.length &&
-            (prev.innings2?.balls.length ?? -1) === (remoteMatch.innings2?.balls.length ?? -1);
+            (prev.innings2?.balls.length ?? -1) === (remoteMatch.innings2?.balls.length ?? -1) &&
+            (prev.innings3?.balls.length ?? -1) === (remoteMatch.innings3?.balls.length ?? -1) &&
+            (prev.innings4?.balls.length ?? -1) === (remoteMatch.innings4?.balls.length ?? -1);
           if (sameState) return prev;
 
           activeMatchRef.current = remoteMatch;
@@ -1071,6 +1136,8 @@ export default function App() {
     const newMatch = createNewMatch(config, user?.uid || 'local');
     setSyncNotice(null);
     setCompletionModalOpen(false);
+    setDayCompletedModalOpen(false);
+    setShowTestFinishOptions(false);
     setViewingArchivedMatch(null);
     activeMatchRef.current = newMatch;
     setActiveMatch(newMatch);
@@ -1101,8 +1168,19 @@ export default function App() {
     setActiveMatch(next);
     if (prev.status !== 'completed' && next.status === 'completed') {
       setEditModalOpen(false);
+      setDayCompletedModalOpen(false);
+      setShowTestFinishOptions(false);
       setScoringTab('live');
       setCompletionModalOpen(true);
+    } else if (
+      isTestMatch(next) &&
+      !prev.isDayCompleted &&
+      next.isDayCompleted &&
+      next.status !== 'completed'
+    ) {
+      setDayCompletedModalOpen(true);
+    } else if (prev.isDayCompleted && !next.isDayCompleted) {
+      setDayCompletedModalOpen(false);
     }
     if (user) {
       const isOwnMatch = next.ownerId === 'local' || next.ownerId === user.uid;
@@ -1131,7 +1209,7 @@ export default function App() {
 
   const handleSwapStrike = () => {
     updateActiveAndSync((prev) => {
-      const inn = prev.currentInnings === 1 ? prev.innings1 : prev.innings2;
+      const inn = getActiveInnings(prev);
       if (!inn) return prev;
       const updated: InningsData = {
         ...inn,
@@ -1139,10 +1217,7 @@ export default function App() {
         nonStrikerId: inn.strikerId,
       };
       return {
-        ...prev,
-        ...(prev.currentInnings === 1
-          ? { innings1: updated }
-          : { innings2: updated }),
+        ...setInningsOnMatch(prev, prev.currentInnings, updated),
         updatedAtMs: Date.now(),
       };
     });
@@ -1150,9 +1225,19 @@ export default function App() {
 
   const handleAddBatter = (name: string) => {
     updateActiveAndSync((prev) => {
-      const inn = prev.currentInnings === 1 ? prev.innings1 : prev.innings2;
-      if (!inn) return prev;
+      const inn = getActiveInnings(prev);
+      if (!inn || inn.isCompleted) return prev;
+
       const cleanedLower = name.trim().toLowerCase();
+      // Never allow an already-dismissed batter to return to the crease
+      const dismissedBatter = inn.batters.find(
+        (b) => b.isOut && b.name.trim().toLowerCase() === cleanedLower
+      );
+      if (dismissedBatter) {
+        setSyncNotice(`${dismissedBatter.name} is already out in this innings.`);
+        return prev;
+      }
+
       const returningBatter = inn.batters.find(
         (b) =>
           !b.isOut &&
@@ -1173,10 +1258,7 @@ export default function App() {
             : inn.nonStrikerId,
         };
         return {
-          ...prev,
-          ...(prev.currentInnings === 1
-            ? { innings1: updated }
-            : { innings2: updated }),
+          ...setInningsOnMatch(prev, prev.currentInnings, updated),
           updatedAtMs: Date.now(),
         };
       }
@@ -1189,10 +1271,7 @@ export default function App() {
         nonStrikerId: inn.strikerId ? inn.nonStrikerId || newBatter.id : inn.nonStrikerId,
       };
       return {
-        ...prev,
-        ...(prev.currentInnings === 1
-          ? { innings1: updated }
-          : { innings2: updated }),
+        ...setInningsOnMatch(prev, prev.currentInnings, updated),
         updatedAtMs: Date.now(),
       };
     });
@@ -1200,7 +1279,7 @@ export default function App() {
 
   const handleSelectBowler = (bowlerIdOrName: string, isNew: boolean) => {
     updateActiveAndSync((prev) => {
-      const inn = prev.currentInnings === 1 ? prev.innings1 : prev.innings2;
+      const inn = getActiveInnings(prev);
       if (!inn) return prev;
       let nextBowlers = inn.bowlers;
       let nextBowlerId = bowlerIdOrName;
@@ -1215,17 +1294,14 @@ export default function App() {
         bowlerId: nextBowlerId,
       };
       return {
-        ...prev,
-        ...(prev.currentInnings === 1
-          ? { innings1: updated }
-          : { innings2: updated }),
+        ...setInningsOnMatch(prev, prev.currentInnings, updated),
         updatedAtMs: Date.now(),
       };
     });
   };
 
   const handleEditPlayerName = (
-    inningsNum: 1 | 2,
+    inningsNum: InningsNumber,
     role: 'batter' | 'bowler',
     playerId: string,
     newName: string
@@ -1260,35 +1336,56 @@ export default function App() {
   const handleStartSecondInnings = (
     opener1: string,
     opener2: string,
-    openingBowler: string
+    openingBowler: string,
+    enforceFollowOn = false
   ) => {
     updateActiveAndSync(
-      (prev) => {
-        const inn2 = createInitialInnings(
-          prev.innings1.bowlingTeam,
-          prev.innings1.battingTeam,
-          opener1,
-          opener2,
-          openingBowler
-        );
-        const next: CricketMatch = {
-          ...prev,
-          currentInnings: 2,
-          innings1: { ...prev.innings1, isCompleted: true },
-          innings2: inn2,
-          updatedAtMs: Date.now(),
-        };
-        next.resultText = computeLiveResultText(next);
-        return next;
-      },
+      (prev) => startNextInnings(prev, opener1, opener2, openingBowler, enforceFollowOn),
       true
     );
+  };
+
+  const handleDeclareInnings = () => {
+    updateActiveAndSync((prev) => declareCurrentInnings(prev), true);
+  };
+
+  const handleEndCurrentInnings = () => {
+    updateActiveAndSync((prev) => endCurrentInnings(prev), true);
+  };
+
+  const handleAdvanceSession = () => {
+    updateActiveAndSync((prev) => advanceSession(prev), true);
+  };
+
+  const handleEndDay = () => {
+    updateActiveAndSync((prev) => endCurrentDay(prev, true), true);
+  };
+
+  const handleStartNextDay = () => {
+    updateActiveAndSync((prev) => startNextDay(prev), true);
+  };
+
+  const handleFinishMatchOutcome = (outcome: MatchOutcome) => {
+    const mapped: 'auto' | 'draw' | 'tie' | 'no_result' | 'abandoned' =
+      outcome === 'draw' ||
+      outcome === 'tie' ||
+      outcome === 'no_result' ||
+      outcome === 'abandoned'
+        ? outcome
+        : 'auto';
+    updateActiveAndSync((prev) => completeMatchWithOutcome(prev, mapped), true);
   };
 
   const handleCompleteMatchEarly = () => {
     updateActiveAndSync(
       (prev) => {
         if (prev.status === 'completed') return prev;
+        if (isTestMatch(prev)) {
+          return completeMatchWithOutcome(
+            prev,
+            prev.testConfig?.drawEnabled !== false ? 'draw' : 'abandoned'
+          );
+        }
         const next: CricketMatch = {
           ...prev,
           status: 'completed',
@@ -1301,6 +1398,7 @@ export default function App() {
         next.resultText = prev.innings2
           ? computeLiveResultText(next)
           : 'No Result';
+        next.matchOutcome = prev.innings2 ? next.matchOutcome : 'no_result';
         return next;
       },
       true
@@ -1733,41 +1831,147 @@ export default function App() {
                         </div>
 
                         <div className="min-w-0">
-                          <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-slate-500 dark:text-blue-100/80 whitespace-nowrap overflow-hidden">
-                            <span className="font-semibold text-[#0A1D3D] dark:text-white shrink-0">
-                              {spectatorMatch.format === 'CUSTOM'
-                                ? 'Custom'
-                                : spectatorMatch.format}
-                            </span>
-                            <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
-                            <span className="shrink-0">{spectatorMatch.oversLimit} Ov</span>
-                            {spectatorMatch.venue && (
+                          {(() => {
+                            const specInnings = getActiveInnings(spectatorMatch);
+                            const specIsTest = isTestMatch(spectatorMatch);
+                            const specOversLimit = getOversLimitForInnings(spectatorMatch);
+                            const specTarget =
+                              spectatorMatch.currentInnings > 1
+                                ? getTargetScoreForInnings(spectatorMatch, spectatorMatch.currentInnings)
+                                : undefined;
+                            const specBallsRem =
+                              specOversLimit !== null && specInnings
+                                ? Math.max(0, specOversLimit * 6 - specInnings.legalBalls)
+                                : null;
+                            const specRunsReq =
+                              specTarget !== undefined && specInnings
+                                ? Math.max(0, specTarget - specInnings.runs)
+                                : null;
+                            const specRrr =
+                              specRunsReq !== null && specBallsRem !== null && specBallsRem > 0
+                                ? ((specRunsReq / specBallsRem) * 6).toFixed(2)
+                                : '0.00';
+                            let specChaseText: string | null = null;
+                            if (
+                              specInnings &&
+                              specTarget !== undefined &&
+                              !specInnings.isCompleted &&
+                              spectatorMatch.status !== 'completed' &&
+                              specRunsReq !== null &&
+                              specRunsReq > 0
+                            ) {
+                              const runUnit = specRunsReq === 1 ? 'run' : 'runs';
+                              if (specBallsRem === null) {
+                                specChaseText = `${specInnings.battingTeam} need ${specRunsReq} ${runUnit} to win`;
+                              } else if (specBallsRem < 15 * 6) {
+                                const ballUnit = specBallsRem === 1 ? 'ball' : 'balls';
+                                specChaseText = `${specInnings.battingTeam} need ${specRunsReq} ${runUnit} in ${specBallsRem} ${ballUnit}`;
+                              } else {
+                                const remW = Math.floor(specBallsRem / 6);
+                                const remB = specBallsRem % 6;
+                                specChaseText = `${specInnings.battingTeam} need ${specRunsReq} ${runUnit} in ${remB === 0 ? remW : `${remW}.${remB}`} overs`;
+                              }
+                            }
+                            const specLeadTrail =
+                              specIsTest && spectatorMatch.currentInnings > 1 && spectatorMatch.status !== 'completed'
+                                ? getLeadTrailText(spectatorMatch)
+                                : null;
+
+                            return (
                               <>
-                                <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
-                                <span className="min-w-0 truncate">{spectatorMatch.venue}</span>
+                                <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-slate-500 dark:text-blue-100/80 whitespace-nowrap overflow-hidden">
+                                  <span className="font-semibold text-[#0A1D3D] dark:text-white shrink-0">
+                                    {getFormatDisplayLabel(specIsTest ? 'TEST' : spectatorMatch.format)}
+                                  </span>
+                                  {spectatorMatch.venue && (
+                                    <>
+                                      <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
+                                      <span className="min-w-0 truncate">{spectatorMatch.venue}</span>
+                                    </>
+                                  )}
+                                  <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
+                                  <span className="shrink-0">
+                                    {spectatorMatch.status === 'completed' ? (
+                                      'Final'
+                                    ) : (
+                                      <span className="inline-flex items-center px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-500 text-white shadow-[0_0_10px_rgba(16,185,129,0.5)] border border-emerald-300">
+                                        Live
+                                      </span>
+                                    )}
+                                  </span>
+                                </div>
+
+                                {specInnings && spectatorMatch.status !== 'completed' ? (
+                                  <>
+                                    <div className="mt-1.5 flex items-baseline justify-between gap-3 flex-wrap sm:flex-nowrap">
+                                      <h1 className="min-w-0 flex items-baseline gap-2 truncate">
+                                        <span className="font-display text-2xl sm:text-3xl font-bold text-[#0A1D3D] dark:text-white truncate">
+                                          {specInnings.battingTeam}
+                                        </span>
+                                        <span className="text-xs sm:text-sm font-normal text-slate-400 dark:text-slate-400 shrink-0 truncate">
+                                          vs {specInnings.bowlingTeam}
+                                        </span>
+                                      </h1>
+                                      <div className="flex items-baseline gap-1.5 font-mono tabular-nums shrink-0">
+                                        <span className="text-2xl sm:text-3xl font-extrabold text-[#0A1D3D] dark:text-white">
+                                          {formatInningsScore(spectatorMatch, specInnings)}
+                                        </span>
+                                        <span className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400">
+                                          ({formatOvers(specInnings.legalBalls)})
+                                        </span>
+                                      </div>
+                                    </div>
+
+                                    <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] sm:text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                                      <span>
+                                        <span className="font-sans font-medium text-slate-500 dark:text-slate-400 mr-1">CRR</span>
+                                        <span className="font-semibold text-[#0A1D3D] dark:text-white">
+                                          {calcRunRate(specInnings.runs, specInnings.legalBalls)}
+                                        </span>
+                                      </span>
+                                      {specTarget !== undefined && specBallsRem !== null && specBallsRem > 0 && (
+                                        <span>
+                                          <span className="font-sans font-medium text-slate-500 dark:text-slate-400 mr-1">RRR</span>
+                                          <span className="font-semibold text-blue-700 dark:text-sky-300">
+                                            {specRrr}
+                                          </span>
+                                        </span>
+                                      )}
+                                      {specTarget !== undefined && (
+                                        <span>
+                                          <span className="font-sans font-medium text-slate-500 dark:text-slate-400 mr-1">Target</span>
+                                          <span className="font-semibold text-[#0A1D3D] dark:text-white">
+                                            {specTarget}
+                                          </span>
+                                        </span>
+                                      )}
+                                      {specChaseText && (
+                                        <span className="font-sans font-semibold text-blue-700 dark:text-sky-300">
+                                          {specChaseText}
+                                        </span>
+                                      )}
+                                      {!specChaseText && specLeadTrail && (
+                                        <span className="font-sans font-semibold text-blue-700 dark:text-sky-300">
+                                          {specLeadTrail}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </>
+                                ) : (
+                                  <>
+                                    <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#0A1D3D] dark:text-white truncate">
+                                      {spectatorMatch.title}
+                                    </h1>
+                                    {spectatorMatch.resultText && (
+                                      <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-blue-100">
+                                        {spectatorMatch.resultText}
+                                      </p>
+                                    )}
+                                  </>
+                                )}
                               </>
-                            )}
-                            <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
-                            <span className="shrink-0">
-                              {spectatorMatch.status === 'completed' ? (
-                                'Final'
-                              ) : (
-                                <span className="inline-flex items-center px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-500 text-white shadow-[0_0_10px_rgba(16,185,129,0.5)] border border-emerald-300">
-                                  Live
-                                </span>
-                              )}
-                            </span>
-                            <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
-                            <span className="shrink-0">Read-Only</span>
-                          </div>
-                          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#0A1D3D] dark:text-white truncate">
-                            {spectatorMatch.title}
-                          </h1>
-                          {spectatorMatch.resultText && (
-                            <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-blue-100">
-                              {spectatorMatch.resultText}
-                            </p>
-                          )}
+                            );
+                          })()}
                         </div>
                       </div>
 
@@ -1982,6 +2186,10 @@ export default function App() {
                   matches={matchesHistory}
                   loading={historyLoading || rivalriesLoading}
                   onBack={handleGoBack}
+                  onOpenMatch={handleOpenHistoryMatch}
+                  onDeleteMatch={handleDeleteHistoryMatch}
+                  onShareMatch={handleOpenMatchShare}
+                  onToggleVisibility={handleToggleMatchVisibility}
                 />
               </motion.div>
             )}
@@ -2090,18 +2298,18 @@ export default function App() {
                         <div className="min-w-0">
                           <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-slate-500 dark:text-blue-100/80 whitespace-nowrap overflow-hidden">
                             <span className="font-semibold text-[#0A1D3D] dark:text-white shrink-0">
-                              {viewingArchivedMatch.format === 'CUSTOM'
-                                ? 'Custom'
-                                : viewingArchivedMatch.format}
+                              {getFormatDisplayLabel(
+                                isTestMatch(viewingArchivedMatch) ? 'TEST' : viewingArchivedMatch.format
+                              )}
                             </span>
-                            <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
-                            <span className="shrink-0">{viewingArchivedMatch.oversLimit} Ov</span>
                             {viewingArchivedMatch.venue && (
                               <>
                                 <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
                                 <span className="min-w-0 truncate">{viewingArchivedMatch.venue}</span>
                               </>
                             )}
+                            <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
+                            <span className="shrink-0">Final</span>
                           </div>
                           <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#0A1D3D] dark:text-white truncate">
                             {viewingArchivedMatch.title}
@@ -2335,188 +2543,511 @@ export default function App() {
                 className="w-full"
               >
                 <div className="w-full">
-                  {/* Match Context Header — matched to Completed Match History header UI */}
+                  {/* Match Context Header — clean 3-item eyebrow, live score, and compact right-corner menu */}
                   <div className="w-full border-b bg-white dark:bg-[#0A1D3D] border-slate-200 dark:border-[#163366] text-slate-900 dark:text-white shadow-sm">
-                    <div className="max-w-7xl mx-auto px-4 pt-3.5 pb-3.5 sm:px-6 sm:pt-4 sm:pb-4 space-y-3 sm:space-y-3.5">
-                      <div className="flex items-center justify-between gap-2 -mt-1 -mx-1">
-                        <button
-                          type="button"
-                          onClick={handleGoBack}
-                          aria-label="Go back"
-                          title="Go back"
-                          className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
-                        >
-                          <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
-                        </button>
-                        <div className="flex items-center gap-1.5">
-                          {isPartnerActiveMatch ? (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-400/30 text-[11px] font-semibold whitespace-nowrap">
-                              <Handshake className="w-3.5 h-3.5 shrink-0" />
-                              <span>Co-Scoring Partner&apos;s Match</span>
-                            </span>
-                          ) : (
-                            <>
+                    {(() => {
+                      const activeInnings = getActiveInnings(activeLiveMatch);
+                      const activeIsTest = isTestMatch(activeLiveMatch);
+                      const oversLimitForInnings = getOversLimitForInnings(activeLiveMatch);
+                      const target =
+                        activeLiveMatch.currentInnings > 1
+                          ? getTargetScoreForInnings(activeLiveMatch, activeLiveMatch.currentInnings)
+                          : undefined;
+                      const ballsRemaining =
+                        oversLimitForInnings !== null && activeInnings
+                          ? Math.max(0, oversLimitForInnings * 6 - activeInnings.legalBalls)
+                          : null;
+                      const runsRequired =
+                        target !== undefined && activeInnings
+                          ? Math.max(0, target - activeInnings.runs)
+                          : null;
+                      const requiredRunRate =
+                        runsRequired !== null && ballsRemaining !== null && ballsRemaining > 0
+                          ? ((runsRequired / ballsRemaining) * 6).toFixed(2)
+                          : '0.00';
+
+                      let chaseRequirementText: string | null = null;
+                      if (
+                        activeInnings &&
+                        target !== undefined &&
+                        !activeInnings.isCompleted &&
+                        activeLiveMatch.status !== 'completed' &&
+                        runsRequired !== null &&
+                        runsRequired > 0
+                      ) {
+                        const runUnit = runsRequired === 1 ? 'run' : 'runs';
+                        if (ballsRemaining === null) {
+                          chaseRequirementText = `${activeInnings.battingTeam} need ${runsRequired} ${runUnit} to win`;
+                        } else if (ballsRemaining < 15 * 6) {
+                          const ballUnit = ballsRemaining === 1 ? 'ball' : 'balls';
+                          chaseRequirementText = `${activeInnings.battingTeam} need ${runsRequired} ${runUnit} in ${ballsRemaining} ${ballUnit}`;
+                        } else {
+                          const remWholeOvers = Math.floor(ballsRemaining / 6);
+                          const remPartBalls = ballsRemaining % 6;
+                          const oversText =
+                            remPartBalls === 0
+                              ? `${remWholeOvers}`
+                              : `${remWholeOvers}.${remPartBalls}`;
+                          chaseRequirementText = `${activeInnings.battingTeam} need ${runsRequired} ${runUnit} in ${oversText} overs`;
+                        }
+                      }
+
+                      const leadTrailText =
+                        activeIsTest &&
+                        activeLiveMatch.currentInnings > 1 &&
+                        activeLiveMatch.status !== 'completed'
+                          ? getLeadTrailText(activeLiveMatch)
+                          : null;
+
+                      const canEndInnings =
+                        activeLiveMatch.status !== 'completed' &&
+                        Boolean(activeInnings) &&
+                        !activeInnings!.isCompleted;
+                      const canDeclare =
+                        activeIsTest &&
+                        Boolean(activeLiveMatch.testConfig?.declarationEnabled) &&
+                        canEndInnings;
+                      const canEdit =
+                        !isPartnerActiveMatch && activeLiveMatch.status !== 'completed';
+                      const canFinish = activeLiveMatch.status !== 'completed';
+                      const canDelete = !isPartnerActiveMatch;
+
+                      return (
+                        <div className="max-w-7xl mx-auto px-4 pt-3.5 pb-3.5 sm:px-6 sm:pt-4 sm:pb-4 space-y-2.5 sm:space-y-3">
+                          {/* Top Row: Back button + 3 corner controls (Public, Share, Three-dot menu) */}
+                          <div className="flex items-center justify-between gap-2 -mt-1 -mx-1">
+                            <div className="flex items-center gap-2 min-w-0">
                               <button
                                 type="button"
-                                onClick={() =>
-                                  handleToggleMatchVisibility(
-                                    activeLiveMatch,
-                                    activeLiveMatch.visibility === 'private' ? 'public' : 'private'
-                                  )
-                                }
-                                title={
-                                  activeLiveMatch.visibility === 'private'
-                                    ? 'Private match (hidden from partners) — Click to make Public'
-                                    : 'Public match (visible to partners) — Click to make Private'
-                                }
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                                  activeLiveMatch.visibility === 'private'
-                                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700'
-                                    : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 dark:text-blue-300 dark:border-blue-800/80'
-                                }`}
+                                onClick={handleGoBack}
+                                aria-label="Go back"
+                                title="Go back"
+                                className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none shrink-0"
                               >
-                                {activeLiveMatch.visibility === 'private' ? (
-                                  <Lock className="w-3.5 h-3.5" />
-                                ) : (
-                                  <Globe className="w-3.5 h-3.5" />
-                                )}
-                                <span>
-                                  {activeLiveMatch.visibility === 'private' ? 'Private' : 'Public'}
-                                </span>
+                                <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
                               </button>
-                              {activeLiveMatch.status !== 'completed' && (
+                              {isPartnerActiveMatch && (
+                                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-400/30 text-[10px] sm:text-[11px] font-semibold whitespace-nowrap">
+                                  <Handshake className="w-3 h-3 shrink-0" />
+                                  <span className="hidden sm:inline">Co-Scoring Partner&apos;s Match</span>
+                                  <span className="sm:hidden">Partner Match</span>
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              {/* 1. Public / Private */}
+                              {!isPartnerActiveMatch && (
                                 <button
                                   type="button"
-                                  onClick={() => setEditModalOpen(true)}
-                                  className="px-2.5 py-1 bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-[#0A1D3D] border border-slate-200 hover:border-blue-300 dark:bg-white/10 dark:hover:bg-blue-500/25 dark:text-white dark:hover:text-blue-100 dark:border-white/15 dark:hover:border-blue-400/40 text-[11px] font-medium rounded-lg transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+                                  onClick={() =>
+                                    handleToggleMatchVisibility(
+                                      activeLiveMatch,
+                                      activeLiveMatch.visibility === 'private' ? 'public' : 'private'
+                                    )
+                                  }
+                                  title={
+                                    activeLiveMatch.visibility === 'private'
+                                      ? 'Private match (hidden from partners) — Click to make Public'
+                                      : 'Public match (visible to partners) — Click to make Private'
+                                  }
+                                  aria-label={
+                                    activeLiveMatch.visibility === 'private'
+                                      ? 'Switch match to Public'
+                                      : 'Switch match to Private'
+                                  }
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                                    activeLiveMatch.visibility === 'private'
+                                      ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300 dark:bg-[#070E20] dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
+                                      : 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 dark:text-blue-300 dark:border-blue-800/80'
+                                  }`}
                                 >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                  <span>Edit Match</span>
+                                  {activeLiveMatch.visibility === 'private' ? (
+                                    <Lock className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Globe className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>
+                                    {activeLiveMatch.visibility === 'private' ? 'Private' : 'Public'}
+                                  </span>
                                 </button>
                               )}
+
+                              {/* 2. Share */}
                               <button
                                 type="button"
                                 aria-label={`Share ${activeLiveMatch.title}`}
-                                title={activeLiveMatch.isShared ? 'Public link active — Share live match' : 'Share live match'}
+                                title={
+                                  activeLiveMatch.isShared
+                                    ? 'Public link active — Share live match'
+                                    : 'Share live match'
+                                }
                                 onClick={() => handleOpenMatchShare(activeLiveMatch)}
-                                className="p-1.5 bg-transparent border-0 inline-flex items-center justify-center text-black hover:text-slate-600 dark:text-white dark:hover:text-slate-300 transition-colors focus:outline-none"
+                                className="p-1.5 rounded-lg bg-transparent hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-900 dark:text-white transition-colors focus:outline-none"
                               >
                                 <Share2 className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                               </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
 
-                      <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-4">
-                        <div className="min-w-0">
-                          <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-slate-500 dark:text-blue-100/80 whitespace-nowrap overflow-hidden">
-                            <span className="font-semibold text-[#0A1D3D] dark:text-white shrink-0">
-                              {activeLiveMatch.format === 'CUSTOM'
-                                ? 'Custom'
-                                : activeLiveMatch.format}
-                            </span>
-                            <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
-                            <span className="shrink-0">{activeLiveMatch.oversLimit} Ov</span>
-                            {activeLiveMatch.venue && (
+                              {/* 3. Three-dot Match Actions Menu */}
+                              <div ref={headerMenuRef} className="relative">
+                                <button
+                                  type="button"
+                                  aria-label="Match actions menu"
+                                  aria-haspopup="menu"
+                                  aria-expanded={headerMenuOpen}
+                                  title="More match options"
+                                  onClick={() => setHeaderMenuOpen((v) => !v)}
+                                  className={`p-1.5 rounded-lg inline-flex items-center justify-center transition-colors focus:outline-none ${
+                                    headerMenuOpen
+                                      ? 'bg-slate-200 dark:bg-white/15 text-slate-900 dark:text-white'
+                                      : 'bg-transparent hover:bg-slate-100 dark:hover:bg-white/10 text-slate-900 dark:text-white'
+                                  }`}
+                                >
+                                  <MoreVertical className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                                </button>
+
+                                <AnimatePresence>
+                                  {headerMenuOpen && (
+                                    <motion.nav
+                                      key="header-actions-menu"
+                                      role="menu"
+                                      aria-label="Match actions"
+                                      initial={{ opacity: 0, y: -6, scale: 0.97 }}
+                                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                                      exit={{ opacity: 0, y: -4, scale: 0.97 }}
+                                      transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                                      className="absolute right-0 mt-1.5 w-56 rounded-xl bg-white dark:bg-[#0D2144] border border-slate-200 dark:border-slate-700 shadow-xl overflow-hidden z-50"
+                                    >
+                                      <div className="py-1.5 flex flex-col">
+                                        {!user && (
+                                          <button
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() => {
+                                              setHeaderMenuOpen(false);
+                                              handleOpenAuth('login');
+                                            }}
+                                            className="w-full px-3.5 py-2.5 text-left text-xs font-medium text-blue-700 dark:text-sky-300 hover:bg-slate-100 dark:hover:bg-[#0A1735] flex items-center gap-2.5 transition-colors border-b border-slate-100 dark:border-slate-700/70"
+                                          >
+                                            <LogIn className="w-3.5 h-3.5 shrink-0" />
+                                            <span>Sign in to Save History</span>
+                                          </button>
+                                        )}
+
+                                        {canEndInnings && (
+                                          <button
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() => {
+                                              setHeaderMenuOpen(false);
+                                              if (activeLiveMatch.currentInnings === 1) {
+                                                handleEndFirstInnings();
+                                              } else {
+                                                handleEndCurrentInnings();
+                                              }
+                                            }}
+                                            className="w-full px-3.5 py-2.5 text-left text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-[#0A1735] flex items-center gap-2.5 transition-colors"
+                                          >
+                                            <Square className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
+                                            <span>End Innings</span>
+                                          </button>
+                                        )}
+
+                                        {canDeclare && (
+                                          confirmDeclareInMenu ? (
+                                            <div className="px-3.5 py-2 bg-slate-100 dark:bg-[#0A1735] border-y border-slate-200 dark:border-slate-700/70 space-y-2">
+                                              <p className="text-[11px] font-semibold text-slate-800 dark:text-slate-100">
+                                                Declare this innings?
+                                              </p>
+                                              <div className="flex items-center gap-1.5">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setHeaderMenuOpen(false);
+                                                    handleDeclareInnings();
+                                                  }}
+                                                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold transition-colors"
+                                                >
+                                                  Confirm
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => setConfirmDeclareInMenu(false)}
+                                                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#070E20] border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-medium transition-colors"
+                                                >
+                                                  Cancel
+                                                </button>
+                                              </div>
+                                            </div>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              role="menuitem"
+                                              onClick={() => {
+                                                setShowTestFinishOptions(false);
+                                                setConfirmDeleteActive(false);
+                                                setConfirmDeclareInMenu(true);
+                                              }}
+                                              className="w-full px-3.5 py-2.5 text-left text-xs font-medium text-amber-700 dark:text-amber-300 hover:bg-slate-100 dark:hover:bg-[#0A1735] flex items-center gap-2.5 transition-colors"
+                                            >
+                                              <Flag className="w-3.5 h-3.5 shrink-0" />
+                                              <span>Declare</span>
+                                            </button>
+                                          )
+                                        )}
+
+                                        {canEdit && (
+                                          <button
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={() => {
+                                              setHeaderMenuOpen(false);
+                                              setEditModalOpen(true);
+                                            }}
+                                            className="w-full px-3.5 py-2.5 text-left text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-[#0A1735] flex items-center gap-2.5 transition-colors"
+                                          >
+                                            <Pencil className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
+                                            <span>Edit Match</span>
+                                          </button>
+                                        )}
+
+                                        {canFinish && (
+                                          activeIsTest && showTestFinishOptions ? (
+                                            <div className="px-3.5 py-2 bg-slate-100 dark:bg-[#0A1735] border-y border-slate-200 dark:border-slate-700/70 space-y-1.5">
+                                              <p className="text-[11px] font-semibold text-slate-800 dark:text-slate-100">
+                                                Finish match as
+                                              </p>
+                                              <div className="flex flex-col gap-1">
+                                                {activeLiveMatch.testConfig?.drawEnabled !== false && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      setHeaderMenuOpen(false);
+                                                      handleFinishMatchOutcome('draw');
+                                                    }}
+                                                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold text-left transition-colors"
+                                                  >
+                                                    Draw
+                                                  </button>
+                                                )}
+                                                {activeLiveMatch.testConfig?.tieEnabled !== false && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      setHeaderMenuOpen(false);
+                                                      handleFinishMatchOutcome('tie');
+                                                    }}
+                                                    className="w-full px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold text-left transition-colors"
+                                                  >
+                                                    Tie
+                                                  </button>
+                                                )}
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setHeaderMenuOpen(false);
+                                                    handleFinishMatchOutcome('abandoned');
+                                                  }}
+                                                  className="w-full px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold text-left transition-colors"
+                                                >
+                                                  Abandon
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => setShowTestFinishOptions(false)}
+                                                  className="w-full px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 text-[11px] font-medium text-left transition-colors"
+                                                >
+                                                  Cancel
+                                                </button>
+                                              </div>
+                                            </div>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              role="menuitem"
+                                              onClick={() => {
+                                                if (activeIsTest) {
+                                                  setConfirmDeclareInMenu(false);
+                                                  setConfirmDeleteActive(false);
+                                                  setShowTestFinishOptions(true);
+                                                } else {
+                                                  setHeaderMenuOpen(false);
+                                                  handleCompleteMatchEarly();
+                                                }
+                                              }}
+                                              className="w-full px-3.5 py-2.5 text-left text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-[#0A1735] flex items-center gap-2.5 transition-colors"
+                                            >
+                                              <Trophy className="w-3.5 h-3.5 shrink-0 text-blue-600 dark:text-sky-400" />
+                                              <span>Finish Match</span>
+                                            </button>
+                                          )
+                                        )}
+
+                                        {canDelete && (
+                                          <>
+                                            <div className="my-1 border-t border-slate-100 dark:border-slate-700/70" />
+                                            {confirmDeleteActive ? (
+                                              <div className="px-3.5 py-2 bg-red-50/70 dark:bg-red-950/30 space-y-2">
+                                                <p className="text-[11px] font-semibold text-red-700 dark:text-red-300">
+                                                  Delete this match?
+                                                </p>
+                                                <div className="flex items-center gap-1.5">
+                                                  <button
+                                                    type="button"
+                                                    disabled={isDeletingActive}
+                                                    onClick={async () => {
+                                                      setIsDeletingActive(true);
+                                                      await handleDeleteHistoryMatch(activeLiveMatch.id);
+                                                      setIsDeletingActive(false);
+                                                      setHeaderMenuOpen(false);
+                                                    }}
+                                                    className="flex-1 px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-[11px] font-semibold transition-colors"
+                                                  >
+                                                    {isDeletingActive ? 'Deleting...' : 'Confirm'}
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    disabled={isDeletingActive}
+                                                    onClick={() => setConfirmDeleteActive(false)}
+                                                    className="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#070E20] border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-medium transition-colors"
+                                                  >
+                                                    Cancel
+                                                  </button>
+                                                </div>
+                                              </div>
+                                            ) : (
+                                              <button
+                                                type="button"
+                                                role="menuitem"
+                                                onClick={() => {
+                                                  setConfirmDeclareInMenu(false);
+                                                  setShowTestFinishOptions(false);
+                                                  setConfirmDeleteActive(true);
+                                                }}
+                                                className="w-full px-3.5 py-2.5 text-left text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/35 flex items-center gap-2.5 transition-colors"
+                                              >
+                                                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                                <span>Delete Match</span>
+                                              </button>
+                                            )}
+                                          </>
+                                        )}
+
+                                        {!canEndInnings && !canDeclare && !canEdit && !canFinish && !canDelete && user && (
+                                          <div className="px-3.5 py-2.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                            No actions available
+                                          </div>
+                                        )}
+                                      </div>
+                                    </motion.nav>
+                                  )}
+                                </AnimatePresence>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Eyebrow (3 items only): Match Type | Venue (if given) | Live/Final */}
+                          <div className="min-w-0">
+                            <div className="flex items-center flex-nowrap gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-slate-500 dark:text-blue-100/80 whitespace-nowrap overflow-hidden">
+                              <span className="font-semibold text-[#0A1D3D] dark:text-white shrink-0">
+                                {getFormatDisplayLabel(activeIsTest ? 'TEST' : activeLiveMatch.format)}
+                              </span>
+                              {activeLiveMatch.venue && (
+                                <>
+                                  <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
+                                  <span className="min-w-0 truncate">{activeLiveMatch.venue}</span>
+                                </>
+                              )}
+                              <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
+                              <span className="shrink-0">
+                                {activeLiveMatch.status === 'completed' ? (
+                                  'Final'
+                                ) : (
+                                  <span className="inline-flex items-center px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-500 text-white shadow-[0_0_10px_rgba(16,185,129,0.5)] border border-emerald-300">
+                                    Live
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+
+                            {/* Score & Matchup Row inside main division */}
+                            {activeInnings && activeLiveMatch.status !== 'completed' ? (
                               <>
-                                <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
-                                <span className="min-w-0 truncate">{activeLiveMatch.venue}</span>
+                                <div className="mt-1.5 flex items-baseline justify-between gap-3 flex-wrap sm:flex-nowrap">
+                                  <h1 className="min-w-0 flex items-baseline gap-2 truncate">
+                                    <span className="font-display text-2xl sm:text-3xl font-bold text-[#0A1D3D] dark:text-white truncate">
+                                      {activeInnings.battingTeam}
+                                    </span>
+                                    <span className="text-xs sm:text-sm font-normal text-slate-400 dark:text-slate-400 shrink-0 truncate">
+                                      vs {activeInnings.bowlingTeam}
+                                    </span>
+                                  </h1>
+                                  <div className="flex items-baseline gap-1.5 font-mono tabular-nums shrink-0">
+                                    <span className="text-2xl sm:text-3xl font-extrabold text-[#0A1D3D] dark:text-white">
+                                      {formatInningsScore(activeLiveMatch, activeInnings)}
+                                    </span>
+                                    <span className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400">
+                                      ({formatOvers(activeInnings.legalBalls)})
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {/* Rates, Target (after 1st inn), Runs Required, and Test Lead/Trail */}
+                                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] sm:text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                                  <span>
+                                    <span className="font-sans font-medium text-slate-500 dark:text-slate-400 mr-1">CRR</span>
+                                    <span className="font-semibold text-[#0A1D3D] dark:text-white">
+                                      {calcRunRate(activeInnings.runs, activeInnings.legalBalls)}
+                                    </span>
+                                  </span>
+                                  {target !== undefined && ballsRemaining !== null && ballsRemaining > 0 && (
+                                    <span>
+                                      <span className="font-sans font-medium text-slate-500 dark:text-slate-400 mr-1">RRR</span>
+                                      <span className="font-semibold text-blue-700 dark:text-sky-300">
+                                        {requiredRunRate}
+                                      </span>
+                                    </span>
+                                  )}
+                                  {target !== undefined && (
+                                    <span>
+                                      <span className="font-sans font-medium text-slate-500 dark:text-slate-400 mr-1">Target</span>
+                                      <span className="font-semibold text-[#0A1D3D] dark:text-white">
+                                        {target}
+                                      </span>
+                                    </span>
+                                  )}
+                                  {chaseRequirementText && (
+                                    <span className="font-sans font-semibold text-blue-700 dark:text-sky-300">
+                                      {chaseRequirementText}
+                                    </span>
+                                  )}
+                                  {!chaseRequirementText && leadTrailText && (
+                                    <span className="font-sans font-semibold text-blue-700 dark:text-sky-300">
+                                      {leadTrailText}
+                                    </span>
+                                  )}
+                                </div>
+                              </>
+                            ) : (
+                              <>
+                                <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#0A1D3D] dark:text-white truncate">
+                                  {activeLiveMatch.title}
+                                </h1>
+                                {activeLiveMatch.resultText && (
+                                  <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-blue-100">
+                                    {activeLiveMatch.resultText}
+                                  </p>
+                                )}
                               </>
                             )}
-                            <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
-                            <span className="shrink-0">
-                              {activeLiveMatch.status === 'completed' ? (
-                                'Final'
-                              ) : (
-                                <span className="inline-flex items-center px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-500 text-white shadow-[0_0_10px_rgba(16,185,129,0.5)] border border-emerald-300">
-                                  Live
-                                </span>
-                              )}
-                            </span>
                           </div>
-                          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#0A1D3D] dark:text-white truncate">
-                            {activeLiveMatch.title}
-                          </h1>
-                        </div>
 
-                        {/* Match Lifecycle Actions */}
-                        <div className="flex flex-wrap items-center gap-1.5 shrink-0 md:pb-0.5">
-                          {!user && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenAuth('login')}
-                              className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-[#0A1D3D] border border-slate-200 hover:border-blue-300 dark:bg-white/10 dark:hover:bg-blue-500/25 dark:text-white dark:hover:text-blue-100 dark:border-white/15 dark:hover:border-blue-400/40 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors whitespace-nowrap"
-                            >
-                              Sign in to Save History
-                            </button>
-                          )}
-
-                          {activeLiveMatch.status !== 'completed' &&
-                            activeLiveMatch.currentInnings === 1 &&
-                            !activeLiveMatch.innings1.isCompleted && (
-                              <button
-                                type="button"
-                                onClick={handleEndFirstInnings}
-                                className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-[#0A1D3D] border border-slate-200 hover:border-blue-300 dark:bg-white/10 dark:hover:bg-blue-500/25 dark:text-white dark:hover:text-blue-100 dark:border-white/15 dark:hover:border-blue-400/40 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors whitespace-nowrap"
-                              >
-                                End 1st Innings
-                              </button>
-                            )}
-
-                          {activeLiveMatch.status !== 'completed' && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={handleCompleteMatchEarly}
-                                className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-blue-600 hover:bg-blue-700 text-white dark:bg-white dark:hover:bg-blue-100 dark:text-[#0A1D3D] text-[10px] sm:text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
-                              >
-                                Finish Match
-                              </button>
-
-                              {!isPartnerActiveMatch &&
-                                (confirmDeleteActive ? (
-                                  <div className="flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      disabled={isDeletingActive}
-                                      onClick={async () => {
-                                        setIsDeletingActive(true);
-                                        await handleDeleteHistoryMatch(activeLiveMatch.id);
-                                        setIsDeletingActive(false);
-                                      }}
-                                      className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white text-[10px] sm:text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
-                                    >
-                                      {isDeletingActive ? 'Deleting...' : 'Confirm Delete'}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={isDeletingActive}
-                                      onClick={() => setConfirmDeleteActive(false)}
-                                      className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-white/10 dark:hover:bg-white/20 dark:text-white dark:border-white/15 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors whitespace-nowrap"
-                                    >
-                                      Cancel
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteActive(true)}
-                                    className="min-h-[26px] sm:min-h-[28px] px-2 sm:px-2.5 py-0.5 sm:py-1 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 dark:bg-red-500/15 dark:hover:bg-red-500/25 dark:text-red-200 dark:hover:text-white dark:border-red-400/30 text-[10px] sm:text-[11px] font-medium rounded-md transition-colors inline-flex items-center gap-1 whitespace-nowrap"
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                    <span>Delete Match</span>
-                                  </button>
-                                ))}
-                            </>
+                          {syncNotice && (
+                            <p className="text-xs text-amber-700 dark:text-amber-300">{syncNotice}</p>
                           )}
                         </div>
-                      </div>
-
-                      {syncNotice && (
-                        <p className="text-xs text-amber-700 dark:text-amber-300">{syncNotice}</p>
-                      )}
-                    </div>
+                      );
+                    })()}
 
                     {/* Full-bleed Navigation Bar: Live Score & Scorecard */}
                     <div className="border-t border-slate-200 dark:border-[#163366] w-full">
@@ -2582,6 +3113,13 @@ export default function App() {
                             onAddBatter={handleAddBatter}
                             onSelectBowler={handleSelectBowler}
                             onStartSecondInnings={handleStartSecondInnings}
+                            onDeclareInnings={handleDeclareInnings}
+                            onEndInnings={handleEndCurrentInnings}
+                            onAdvanceSession={handleAdvanceSession}
+                            onEndDay={handleEndDay}
+                            onStartNextDay={handleStartNextDay}
+                            onOpenDaySummary={() => setDayCompletedModalOpen(true)}
+                            onFinishMatchOutcome={handleFinishMatchOutcome}
                             onViewScorecard={() => switchScoringTab('scorecard')}
                             onNewMatch={() => {
                               setInitialNewMatchTeams(null);
@@ -2653,6 +3191,25 @@ export default function App() {
             syncNotice={syncNotice}
             onContinue={handleCompletionContinue}
             onViewScorecard={handleCompletionViewScorecard}
+          />
+        )}
+
+        {activeLiveMatch && isTestMatch(activeLiveMatch) && dayCompletedModalOpen && activeLiveMatch.status !== 'completed' && (
+          <DayCompletedModal
+            match={activeLiveMatch}
+            onStartNextDay={() => {
+              setDayCompletedModalOpen(false);
+              handleStartNextDay();
+            }}
+            onFinishOutcome={(outcome) => {
+              setDayCompletedModalOpen(false);
+              handleFinishMatchOutcome(outcome);
+            }}
+            onViewScorecard={() => {
+              setDayCompletedModalOpen(false);
+              switchScoringTab('scorecard');
+            }}
+            onClose={() => setDayCompletedModalOpen(false)}
           />
         )}
 

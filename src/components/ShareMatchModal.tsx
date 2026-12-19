@@ -3,7 +3,13 @@ import { User } from 'firebase/auth';
 import { Check, Copy, Eye, Globe, Lock, LogIn, Share2, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { CricketMatch } from '../types/cricket';
-import { formatOvers, formatScore } from '../utils/scoringEngine';
+import {
+  formatInningsScore,
+  formatOvers,
+  getAllInningsList,
+  getFormatDisplayLabel,
+  isTestMatch,
+} from '../utils/scoringEngine';
 
 interface ShareMatchModalProps {
   isOpen: boolean;
@@ -24,12 +30,13 @@ export function buildLiveShareUrl(matchId: string): string {
 }
 
 function buildMatchShareMessage(match: CricketMatch, shareUrl: string): string {
-  const inn1 = `${match.innings1.battingTeam} ${formatScore(match.innings1.runs, match.innings1.wickets)} (${formatOvers(match.innings1.legalBalls)} ov)`;
-  const inn2 = match.innings2
-    ? ` vs ${match.innings2.battingTeam} ${formatScore(match.innings2.runs, match.innings2.wickets)} (${formatOvers(match.innings2.legalBalls)} ov)`
-    : '';
-  const summary = match.resultText ? `${match.resultText}` : `${inn1}${inn2}`;
-  return `${match.title} — ${summary}\nView live score & scorecard: ${shareUrl}`;
+  const inningsList = getAllInningsList(match);
+  const scoresText = inningsList
+    .map(({ innings: inn }) => `${inn.battingTeam} ${formatInningsScore(match, inn)} (${formatOvers(inn.legalBalls)} ov)`)
+    .join(' | ');
+  const summary = match.resultText ? `${match.resultText}` : scoresText;
+  const dayInfo = isTestMatch(match) ? ` [Day ${match.currentDay ?? 1}]` : '';
+  return `${match.title}${dayInfo} — ${summary}\nView live score & scorecard: ${shareUrl}`;
 }
 
 export function ShareMatchModal({
@@ -145,7 +152,10 @@ export function ShareMatchModal({
                 {match.title}
               </p>
               <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                {match.format === 'CUSTOM' ? 'Custom' : match.format} | {match.oversLimit} Ov
+                {getFormatDisplayLabel(isTestMatch(match) ? 'TEST' : match.format)} |{' '}
+                {isTestMatch(match)
+                  ? `Day ${match.currentDay ?? 1} of ${match.testConfig?.totalDays ?? 5}`
+                  : `${match.oversLimit} Ov`}
                 {match.status === 'in_progress' ? ' | Live' : ''}
               </p>
             </div>

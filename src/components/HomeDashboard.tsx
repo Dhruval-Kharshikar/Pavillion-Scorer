@@ -9,6 +9,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { CricketMatch, MatchVisibility } from '../types/cricket';
+import { getAllInningsList } from '../utils/scoringEngine';
 import { MatchCardList } from './MatchCardList';
 
 interface HomeDashboardProps {
@@ -47,16 +48,14 @@ export function HomeDashboard({
   const recentCompleted = completedMatches.slice(0, 4);
 
   const allMatches = [...liveMatches, ...completedMatches];
-  const totalRuns = allMatches.reduce((acc, m) => {
-    const r1 = m.innings1?.runs || 0;
-    const r2 = m.innings2?.runs || 0;
-    return acc + r1 + r2;
-  }, 0);
-  const totalWickets = allMatches.reduce((acc, m) => {
-    const w1 = m.innings1?.wickets || 0;
-    const w2 = m.innings2?.wickets || 0;
-    return acc + w1 + w2;
-  }, 0);
+  const totalRuns = allMatches.reduce(
+    (acc, m) => acc + getAllInningsList(m).reduce((sum, e) => sum + e.innings.runs, 0),
+    0
+  );
+  const totalWickets = allMatches.reduce(
+    (acc, m) => acc + getAllInningsList(m).reduce((sum, e) => sum + e.innings.wickets, 0),
+    0
+  );
 
   return (
     <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-4 sm:py-8 pb-24 md:pb-12 space-y-6 sm:space-y-8">

@@ -8,6 +8,7 @@ interface OverByOverLogListProps {
   oversPageStep?: number;
   onChangeVisibleLimit: (nextLimit: number) => void;
   footerBgClass?: string;
+  maxWickets?: number;
 }
 
 function formatBattersList(names: string[]): string {
@@ -23,7 +24,8 @@ export function OverByOverLogList({
   initialVisibleOvers = 4,
   oversPageStep = 20,
   onChangeVisibleLimit,
-  footerBgClass = 'dark:to-[#0A1735]',
+  footerBgClass = 'dark:bg-[#0A1735]',
+  maxWickets = 10,
 }: OverByOverLogListProps) {
   if (overSummaries.length === 0) {
     return (
@@ -41,7 +43,7 @@ export function OverByOverLogList({
 
   return (
     <>
-      <div className="divide-y divide-slate-100 dark:divide-slate-800 py-1.5">
+      <div className="divide-y divide-slate-100 dark:divide-slate-700/60 py-1.5">
         {visibleOvers.map((ov) => (
           <div
             key={ov.overNumber}
@@ -69,7 +71,7 @@ export function OverByOverLogList({
 
             {/* Row 2, Col 1: Team Score below Over n */}
             <div className="font-mono text-xs sm:text-[13px] font-bold text-blue-700 dark:text-sky-300 tabular-nums whitespace-nowrap">
-              {formatScore(ov.teamRuns, ov.teamWickets)}
+              {formatScore(ov.teamRuns, ov.teamWickets, '/', maxWickets)}
             </div>
 
             {/* Row 2, Col 2: Ball-by-Ball Chips + Over Runs on Right */}
@@ -104,7 +106,7 @@ export function OverByOverLogList({
 
       {(hasMoreOvers || isExpanded) && (
         <div
-          className={`relative -mx-4 sm:-mx-5 px-4 sm:px-5 pt-3 pb-3.5 border-t border-slate-100 dark:border-slate-800 bg-gradient-to-b from-slate-50/70 to-white dark:from-slate-900/40 ${footerBgClass} flex items-center justify-center gap-2.5 flex-wrap`}
+          className={`relative -mx-4 sm:-mx-5 px-4 sm:px-5 pt-3 pb-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-100 ${footerBgClass} flex items-center justify-center gap-2.5 flex-wrap`}
         >
           {hasMoreOvers && (
             <button

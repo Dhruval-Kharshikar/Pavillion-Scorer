@@ -1,14 +1,26 @@
 import { useEffect, useState, FormEvent } from 'react';
 import { Globe, Lock, X } from 'lucide-react';
 import { motion } from 'motion/react';
-import { CricketMatch, MatchVisibility } from '../types/cricket';
+import { CricketMatch, MatchFormat, MatchVisibility } from '../types/cricket';
 import {
   deriveShortCode,
   EditMatchDetailsInput,
   formatOvers,
+  getActiveInnings,
+  getAllInningsList,
   getMinAllowedOvers,
+  isTestMatch,
 } from '../utils/scoringEngine';
 import { FormErrorBanner } from './FormErrorBanner';
+
+const EDIT_FORMAT_ORDER: MatchFormat[] = ['T10', 'T20', 'ODI', 'CUSTOM', 'TEST'];
+const EDIT_FORMAT_LABELS: Record<MatchFormat, string> = {
+  T10: 'T10',
+  T20: 'T20',
+  ODI: 'ODI',
+  CUSTOM: 'Custom',
+  TEST: 'Test',
+};
 
 interface EditMatchModalProps {
   isOpen: boolean;
@@ -23,8 +35,11 @@ export function EditMatchModal({
   onClose,
   onSave,
 }: EditMatchModalProps) {
-  const activeInnings =
-    match.currentInnings === 1 ? match.innings1 : match.innings2;
+  const activeInnings = getActiveInnings(match);
+  const initialFormat: MatchFormat = isTestMatch(match) ? 'TEST' : match.format;
+  const [format, setFormat] = useState<MatchFormat>(initialFormat);
+  const testMode = format === 'TEST';
+  const maxOversAllowed = testMode ? 200 : 100;
 
   const currentStriker = activeInnings?.batters.find(
     (b) => b.id === activeInnings.strikerId
@@ -37,10 +52,8 @@ export function EditMatchModal({
   );
 
   const minOvers = getMinAllowedOvers(match);
-  const maxLegalBalls = Math.max(
-    match.innings1.legalBalls,
-    match.innings2 ? match.innings2.legalBalls : 0
-  );
+  const allInnings = getAllInningsList(match).map((e) => e.innings);
+  const maxLegalBalls = Math.max(0, ...allInnings.map((i) => i.legalBalls));
 
   const [teamAName, setTeamAName] = useState(match.teamAName);
   const [teamAShort, setTeamAShort] = useState(match.teamAShort);
@@ -65,11 +78,12 @@ export function EditMatchModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    const inn = match.currentInnings === 1 ? match.innings1 : match.innings2;
+    const inn = getActiveInnings(match);
     const str = inn?.batters.find((b) => b.id === inn.strikerId);
     const nonStr = inn?.batters.find((b) => b.id === inn.nonStrikerId);
     const bwl = inn?.bowlers.find((b) => b.id === inn.bowlerId);
 
+    setFormat(isTestMatch(match) ? 'TEST' : match.format);
     setTeamAName(match.teamAName);
     setTeamAShort(match.teamAShort);
     setTeamBName(match.teamBName);
@@ -103,8 +117,12 @@ export function EditMatchModal({
       );
       return;
     }
-    if (parsedOvers > 100) {
-      showError('Overs per innings cannot exceed 100.');
+    if (parsedOvers > maxOversAllowed) {
+      showError(
+        testMode
+          ? 'Overs per day cannot exceed 200.'
+          : 'Overs per innings cannot exceed 100.'
+      );
       return;
     }
     if (
@@ -117,6 +135,7 @@ export function EditMatchModal({
     }
 
     onSave({
+      format,
       teamAName: teamAName.trim() || match.teamAName,
       teamAShort:
         teamAShort.trim().toUpperCase() ||
@@ -230,24 +249,58 @@ export function EditMatchModal({
             </div>
           </div>
 
+          {/* Match Format */}
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+            <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Match Format
+            </span>
+            <div className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90">
+              {EDIT_FORMAT_ORDER.map((fmt) => {
+                const isActive = format === fmt;
+                return (
+                  <button
+                    key={fmt}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => {
+                      setFormat(fmt);
+                      if (fmt === 'TEST' && Number(oversLimit) < 50) {
+                        setOversLimit('90');
+                      }
+                      if (error) setError(null);
+                    }}
+                    className={`min-h-[36px] px-1.5 py-1 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors ${
+                      isActive
+                        ? 'bg-white dark:bg-[#070E20] text-[#0A1D3D] dark:text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-[#0A1D3D] dark:hover:text-white'
+                    }`}
+                  >
+                    {EDIT_FORMAT_LABELS[fmt]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Overs Limit */}
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Overs per Innings
+              {testMode ? 'Overs per Day' : 'Overs per Innings'}
               <span className="ml-2 font-normal text-slate-500 dark:text-slate-400">
                 (Min {minOvers} | Bowled {formatOvers(maxLegalBalls)} ov)
               </span>
               <input
                 type="number"
+                inputMode="numeric"
                 required
                 min={minOvers}
-                max={100}
+                max={maxOversAllowed}
                 value={oversLimit}
                 onChange={(e) => {
                   setOversLimit(e.target.value);
                   if (error) setError(null);
                 }}
-                className="mt-1 w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-[#070E20] text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
+                className="mt-1 w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-[#070E20] text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
               />
             </label>
           </div>

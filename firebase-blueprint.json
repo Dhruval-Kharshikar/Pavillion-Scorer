@@ -67,12 +67,12 @@
         },
         "format": {
           "type": "string",
-          "enum": ["T10", "T20", "ODI", "CUSTOM"],
+          "enum": ["T10", "T20", "ODI", "CUSTOM", "TEST"],
           "description": "Match format."
         },
         "oversLimit": {
           "type": "integer",
-          "description": "Maximum overs per innings (1 to 100)."
+          "description": "Maximum overs per innings (1 to 200), or overs per day for TEST matches."
         },
         "teamAName": {
           "type": "string",
@@ -98,6 +98,22 @@
           "maxLength": 10,
           "description": "Short code of Team B."
         },
+        "teamAPlayerCount": {
+          "type": "integer",
+          "description": "Configured player count for Team A (2 to 25, default 11)."
+        },
+        "teamBPlayerCount": {
+          "type": "integer",
+          "description": "Configured player count for Team B (2 to 25, default 11)."
+        },
+        "teamAMaxWickets": {
+          "type": "integer",
+          "description": "All-out wicket threshold for Team A (1 to teamAPlayerCount, default playerCount - 1)."
+        },
+        "teamBMaxWickets": {
+          "type": "integer",
+          "description": "All-out wicket threshold for Team B (1 to teamBPlayerCount, default playerCount - 1)."
+        },
         "tossWinner": {
           "type": "string",
           "minLength": 1,
@@ -116,12 +132,17 @@
         },
         "currentInnings": {
           "type": "integer",
-          "description": "Active innings number (1 or 2)."
+          "description": "Active innings number (1, 2, 3, or 4)."
         },
         "resultText": {
           "type": "string",
           "maxLength": 200,
           "description": "Match result or current status summary."
+        },
+        "matchOutcome": {
+          "type": "string",
+          "enum": ["win_runs", "win_wickets", "win_innings", "draw", "tie", "no_result", "abandoned"],
+          "description": "Structured final match outcome."
         },
         "innings1": {
           "type": "object",
@@ -130,6 +151,51 @@
         "innings2": {
           "type": "object",
           "description": "Second innings state (or null before second innings begins)."
+        },
+        "innings3": {
+          "type": "object",
+          "description": "Third innings state for multi-innings Test matches (or null)."
+        },
+        "innings4": {
+          "type": "object",
+          "description": "Fourth innings state for multi-innings Test matches (or null)."
+        },
+        "testConfig": {
+          "type": "object",
+          "description": "Optional Test match configuration (days, oversPerDay, sessions, follow-on, declarations, rules)."
+        },
+        "currentDay": {
+          "type": "integer",
+          "description": "Current match day for TEST matches (1 to totalDays)."
+        },
+        "currentSessionIndex": {
+          "type": "integer",
+          "description": "Zero-based index of the active session within the current day."
+        },
+        "dayBallsBowled": {
+          "type": "integer",
+          "description": "Legal balls bowled in the current match day."
+        },
+        "sessionBallsBowled": {
+          "type": "integer",
+          "description": "Legal balls bowled in the current session."
+        },
+        "isDayCompleted": {
+          "type": "boolean",
+          "description": "Whether play for the current day has ended."
+        },
+        "isFollowOnEnforced": {
+          "type": "boolean",
+          "description": "Whether the follow-on was enforced in this Test match."
+        },
+        "followOnPending": {
+          "type": "boolean",
+          "description": "Whether the bowling team currently has the option to enforce the follow-on before innings 3."
+        },
+        "dayHistory": {
+          "type": "array",
+          "items": { "type": "object" },
+          "description": "Day-wise and session-wise progress breakdown for TEST matches."
         },
         "isShared": {
           "type": "boolean",

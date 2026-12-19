@@ -3,13 +3,19 @@ import {
   BatterStats,
   BowlerStats,
   CricketMatch,
+  DayProgress,
   DismissalType,
   ExtraType,
   FallOfWicket,
   InningsData,
+  InningsNumber,
+  MatchFormat,
+  MatchOutcome,
   MatchVisibility,
   NewMatchConfig,
   Rivalry,
+  SessionConfig,
+  TestMatchConfig,
 } from '../types/cricket';
 
 export function makeId(prefix: string): string {
@@ -18,17 +24,382 @@ export function makeId(prefix: string): string {
 }
 
 export function formatOvers(legalBalls: number): string {
-  const overs = Math.floor(legalBalls / 6);
-  const balls = legalBalls % 6;
+  const safeBalls = Math.max(0, Math.floor(legalBalls));
+  const overs = Math.floor(safeBalls / 6);
+  const balls = safeBalls % 6;
   return `${overs}.${balls}`;
+}
+
+export function getFormatDisplayLabel(format: MatchFormat | string): string {
+  const normalized = String(format ?? '').trim().toUpperCase();
+  if (normalized === 'CUSTOM') return 'Custom';
+  if (normalized === 'TEST' || normalized === 'TEST MATCH') return 'Test Match';
+  if (normalized === 'T10' || normalized === 'T20' || normalized === 'ODI') return normalized;
+  return String(format ?? '').trim() || 'T20';
+}
+
+type TestSignalCandidate = Partial<
+  Pick<
+    CricketMatch,
+    | 'format'
+    | 'oversLimit'
+    | 'testConfig'
+    | 'innings1'
+    | 'innings2'
+    | 'innings3'
+    | 'innings4'
+    | 'currentDay'
+    | 'dayHistory'
+    | 'isDayCompleted'
+    | 'isFollowOnEnforced'
+    | 'followOnPending'
+    | 'currentInnings'
+  >
+>;
+
+function inningsHasTestSignals(inn: InningsData | null | undefined): boolean {
+  if (!inn) return false;
+  if (inn.isDeclared || inn.isFollowOn) return true;
+  if (
+    Array.isArray(inn.balls) &&
+    inn.balls.some((b) => b && (b.dayNumber !== undefined || b.sessionIndex !== undefined))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function hasTestMatchSignals(match: TestSignalCandidate): boolean {
+  return (
+    match.testConfig != null ||
+    match.innings3 != null ||
+    match.innings4 != null ||
+    match.currentDay !== undefined ||
+    (Array.isArray(match.dayHistory) && match.dayHistory.length > 0) ||
+    Boolean(match.isDayCompleted) ||
+    Boolean(match.isFollowOnEnforced) ||
+    Boolean(match.followOnPending) ||
+    (typeof match.currentInnings === 'number' && match.currentInnings > 2) ||
+    inningsHasTestSignals(match.innings1) ||
+    inningsHasTestSignals(match.innings2) ||
+    inningsHasTestSignals(match.innings3) ||
+    inningsHasTestSignals(match.innings4)
+  );
+}
+
+export function isTestMatch(match: TestSignalCandidate): boolean {
+  const normalized = String(match.format ?? '').trim().toUpperCase();
+  if (normalized === 'TEST' || normalized === 'TEST MATCH') return true;
+  if (hasTestMatchSignals(match)) return true;
+  // T20 overs are locked to 20 in match setup; a T20 record with 90 overs
+  // indicates a Test match whose format defaulted to T20 before recovery.
+  if (normalized === 'T20' && Number(match.oversLimit) === 90) return true;
+  return false;
+}
+
+export function getDefaultFollowOnThreshold(totalDays: number): number {
+  if (totalDays >= 5) return 200;
+  if (totalDays >= 3) return 150;
+  if (totalDays === 2) return 100;
+  return 75;
+}
+
+export function getDefaultSessions(oversPerDay: number): SessionConfig[] {
+  const safeOvers = Math.max(3, Math.round(oversPerDay || 90));
+  const base = Math.floor(safeOvers / 3);
+  const rem = safeOvers % 3;
+  const s1 = base + (rem >= 1 ? 1 : 0);
+  const s2 = base + (rem >= 2 ? 1 : 0);
+  const s3 = base;
+
+  return [
+    { id: 'session_1', name: 'Morning Session', overs: s1, startTime: '09:30', endTime: '11:30' },
+    { id: 'session_2', name: 'Afternoon Session', overs: s2, startTime: '12:10', endTime: '14:10' },
+    { id: 'session_3', name: 'Evening Session', overs: s3, startTime: '14:30', endTime: '16:30' },
+  ];
+}
+
+export function createDefaultTestConfig(totalDays = 5, oversPerDay = 90): TestMatchConfig {
+  const safeDays = Math.max(1, Math.min(10, Math.round(totalDays)));
+  const safeOvers = Math.max(1, Math.min(200, Math.round(oversPerDay)));
+  return {
+    totalDays: safeDays,
+    oversPerDay: safeOvers,
+    sessions: getDefaultSessions(safeOvers),
+    followOnEnabled: true,
+    followOnThreshold: getDefaultFollowOnThreshold(safeDays),
+    declarationEnabled: true,
+    maxInningsPerTeam: 2,
+    drawEnabled: true,
+    tieEnabled: true,
+    allowOversBeyondDaily: false,
+  };
+}
+
+export function getTeamPlayerCount(
+  match: Pick<CricketMatch, 'teamAName' | 'teamBName' | 'teamAPlayerCount' | 'teamBPlayerCount'>,
+  teamName: string
+): number {
+  const target = teamName.trim().toLowerCase();
+  if (target && target === match.teamBName.trim().toLowerCase()) {
+    return Math.max(2, Math.min(25, Math.round(match.teamBPlayerCount ?? 11)));
+  }
+  return Math.max(2, Math.min(25, Math.round(match.teamAPlayerCount ?? 11)));
+}
+
+export function getTeamMaxWickets(
+  match: Pick<
+    CricketMatch,
+    | 'teamAName'
+    | 'teamBName'
+    | 'teamAPlayerCount'
+    | 'teamBPlayerCount'
+    | 'teamAMaxWickets'
+    | 'teamBMaxWickets'
+  >,
+  teamName: string
+): number {
+  const target = teamName.trim().toLowerCase();
+  if (target && target === match.teamBName.trim().toLowerCase()) {
+    const players = Math.max(2, Math.min(25, Math.round(match.teamBPlayerCount ?? 11)));
+    const raw = match.teamBMaxWickets ?? players - 1;
+    return Math.max(1, Math.min(players, Math.round(raw)));
+  }
+  const players = Math.max(2, Math.min(25, Math.round(match.teamAPlayerCount ?? 11)));
+  const raw = match.teamAMaxWickets ?? players - 1;
+  return Math.max(1, Math.min(players, Math.round(raw)));
+}
+
+export function getInningsMaxWickets(
+  match: Pick<
+    CricketMatch,
+    | 'teamAName'
+    | 'teamBName'
+    | 'teamAPlayerCount'
+    | 'teamBPlayerCount'
+    | 'teamAMaxWickets'
+    | 'teamBMaxWickets'
+  >,
+  innings: Pick<InningsData, 'battingTeam'> | null | undefined
+): number {
+  if (!innings) return 10;
+  return getTeamMaxWickets(match, innings.battingTeam);
 }
 
 export function formatScore(
   runs: number,
   wickets: number,
+  separator: '/' | '-' = '/',
+  maxWickets = 10
+): string {
+  const threshold = Math.max(1, Math.round(maxWickets));
+  return wickets >= threshold ? String(runs) : `${runs}${separator}${wickets}`;
+}
+
+export function formatInningsScore(
+  match: CricketMatch,
+  innings: InningsData,
   separator: '/' | '-' = '/'
 ): string {
-  return wickets >= 10 ? String(runs) : `${runs}${separator}${wickets}`;
+  const maxWkts = getInningsMaxWickets(match, innings);
+  const base =
+    !innings.isCompleted && innings.wickets >= maxWkts
+      ? `${innings.runs}${separator}${innings.wickets}`
+      : formatScore(innings.runs, innings.wickets, separator, maxWkts);
+  return innings.isDeclared ? `${base}d` : base;
+}
+
+export function getInningsLabel(num: InningsNumber): string {
+  switch (num) {
+    case 1:
+      return '1st Innings';
+    case 2:
+      return '2nd Innings';
+    case 3:
+      return '3rd Innings';
+    case 4:
+      return '4th Innings';
+  }
+}
+
+export function getInningsByNumber(
+  match: CricketMatch,
+  num: InningsNumber
+): InningsData | null {
+  switch (num) {
+    case 1:
+      return match.innings1;
+    case 2:
+      return match.innings2;
+    case 3:
+      return match.innings3 ?? null;
+    case 4:
+      return match.innings4 ?? null;
+  }
+}
+
+export function getActiveInnings(match: CricketMatch): InningsData | null {
+  return getInningsByNumber(match, match.currentInnings);
+}
+
+export function getAllInningsList(
+  match: CricketMatch
+): { number: InningsNumber; innings: InningsData }[] {
+  const list: { number: InningsNumber; innings: InningsData }[] = [
+    { number: 1, innings: match.innings1 },
+  ];
+  if (match.innings2) list.push({ number: 2, innings: match.innings2 });
+  if (match.innings3) list.push({ number: 3, innings: match.innings3 });
+  if (match.innings4) list.push({ number: 4, innings: match.innings4 });
+  return list;
+}
+
+export function getMaxTotalInnings(match: CricketMatch): 2 | 4 {
+  if (isTestMatch(match)) {
+    return match.testConfig?.maxInningsPerTeam === 1 ? 2 : 4;
+  }
+  return 2;
+}
+
+export function getTeamTotalRuns(match: CricketMatch, teamName: string): number {
+  const target = teamName.trim().toLowerCase();
+  return getAllInningsList(match).reduce((sum, entry) => {
+    if (entry.innings.battingTeam.trim().toLowerCase() === target) {
+      return sum + entry.innings.runs;
+    }
+    return sum;
+  }, 0);
+}
+
+export function getTeamInningsCount(match: CricketMatch, teamName: string): number {
+  const target = teamName.trim().toLowerCase();
+  return getAllInningsList(match).filter(
+    (entry) => entry.innings.battingTeam.trim().toLowerCase() === target
+  ).length;
+}
+
+export function getTeamInningsList(match: CricketMatch, teamName: string): InningsData[] {
+  const target = teamName.trim().toLowerCase();
+  return getAllInningsList(match)
+    .filter((entry) => entry.innings.battingTeam.trim().toLowerCase() === target)
+    .map((entry) => entry.innings);
+}
+
+export function getNextInningsTeams(
+  match: CricketMatch,
+  nextInningsNumber: InningsNumber,
+  enforceFollowOn = false
+): { battingTeam: string; bowlingTeam: string; isFollowOn: boolean } {
+  const inn1 = match.innings1;
+  const inn2 = match.innings2;
+  const inn3 = match.innings3;
+
+  if (nextInningsNumber === 2) {
+    return {
+      battingTeam: inn1.bowlingTeam,
+      bowlingTeam: inn1.battingTeam,
+      isFollowOn: false,
+    };
+  }
+
+  if (nextInningsNumber === 3 && inn2) {
+    if (enforceFollowOn) {
+      return {
+        battingTeam: inn2.battingTeam,
+        bowlingTeam: inn2.bowlingTeam,
+        isFollowOn: true,
+      };
+    }
+    return {
+      battingTeam: inn1.battingTeam,
+      bowlingTeam: inn1.bowlingTeam,
+      isFollowOn: false,
+    };
+  }
+
+  if (nextInningsNumber === 4 && inn3) {
+    return {
+      battingTeam: inn3.bowlingTeam,
+      bowlingTeam: inn3.battingTeam,
+      isFollowOn: false,
+    };
+  }
+
+  return {
+    battingTeam: inn1.battingTeam,
+    bowlingTeam: inn1.bowlingTeam,
+    isFollowOn: false,
+  };
+}
+
+export function getTargetScoreForInnings(
+  match: CricketMatch,
+  inningsNum: InningsNumber
+): number | undefined {
+  if (!isTestMatch(match)) {
+    return inningsNum === 2 ? match.innings1.runs + 1 : undefined;
+  }
+
+  const maxInnings = getMaxTotalInnings(match);
+  if (inningsNum !== maxInnings) return undefined;
+
+  const targetInnings = getInningsByNumber(match, inningsNum);
+  const battingTeam =
+    targetInnings?.battingTeam ||
+    getNextInningsTeams(match, inningsNum, Boolean(match.isFollowOnEnforced)).battingTeam;
+  const bowlingTeam =
+    targetInnings?.bowlingTeam ||
+    getNextInningsTeams(match, inningsNum, Boolean(match.isFollowOnEnforced)).bowlingTeam;
+
+  // Sum opponent total runs and batting team's runs from prior innings only
+  let opponentRuns = 0;
+  let battingPriorRuns = 0;
+  const batLower = battingTeam.trim().toLowerCase();
+  const bowlLower = bowlingTeam.trim().toLowerCase();
+
+  for (const entry of getAllInningsList(match)) {
+    if (entry.number >= inningsNum) continue;
+    const t = entry.innings.battingTeam.trim().toLowerCase();
+    if (t === bowlLower) opponentRuns += entry.innings.runs;
+    else if (t === batLower) battingPriorRuns += entry.innings.runs;
+  }
+
+  // Target in THIS innings = opponentRuns - battingPriorRuns + 1
+  return Math.max(1, opponentRuns - battingPriorRuns + 1);
+}
+
+export function getFollowOnDeficit(match: CricketMatch): number {
+  if (!isTestMatch(match) || !match.innings2) return 0;
+  return match.innings1.runs - match.innings2.runs;
+}
+
+export function isFollowOnEligible(match: CricketMatch): boolean {
+  if (!isTestMatch(match)) return false;
+  const cfg = match.testConfig;
+  if (!cfg || !cfg.followOnEnabled || cfg.maxInningsPerTeam !== 2) return false;
+  if (!match.innings2 || !match.innings2.isCompleted || match.innings3) return false;
+  return getFollowOnDeficit(match) >= cfg.followOnThreshold;
+}
+
+export function getOversLimitForInnings(match: CricketMatch): number | null {
+  return isTestMatch(match) ? null : match.oversLimit;
+}
+
+export function setInningsOnMatch(
+  match: CricketMatch,
+  inningsNum: InningsNumber,
+  innings: InningsData
+): CricketMatch {
+  switch (inningsNum) {
+    case 1:
+      return { ...match, innings1: innings };
+    case 2:
+      return { ...match, innings2: innings };
+    case 3:
+      return { ...match, innings3: innings };
+    case 4:
+      return { ...match, innings4: innings };
+  }
 }
 
 export function calcRunRate(runs: number, legalBalls: number): string {
@@ -78,7 +449,12 @@ export function createInitialInnings(
   bowlingTeam: string,
   opener1Name: string,
   opener2Name: string,
-  openingBowlerName: string
+  openingBowlerName: string,
+  options?: {
+    inningsNumber?: InningsNumber;
+    isFollowOn?: boolean;
+    targetScore?: number | null;
+  }
 ): InningsData {
   const batter1 = createBatter(opener1Name, 1);
   const batter2 = createBatter(opener2Name, 2);
@@ -99,6 +475,9 @@ export function createInitialInnings(
     nonStrikerId: batter2.id,
     bowlerId: bowler1.id,
     isCompleted: false,
+    ...(options?.inningsNumber ? { inningsNumber: options.inningsNumber } : {}),
+    ...(options?.isFollowOn ? { isFollowOn: true } : {}),
+    ...(options?.targetScore !== undefined ? { targetScore: options.targetScore } : {}),
   };
 }
 
@@ -118,6 +497,25 @@ export function deriveShortCode(teamName: string): string {
   return words[0].slice(0, 3).toUpperCase();
 }
 
+function buildInitialDayEntry(dayNumber: number, cfg: TestMatchConfig): DayProgress {
+  return {
+    dayNumber,
+    legalBallsBowled: 0,
+    runsScored: 0,
+    wicketsFallen: 0,
+    isCompleted: false,
+    sessions: cfg.sessions.map((s, idx) => ({
+      sessionIndex: idx,
+      name: s.name,
+      scheduledOvers: s.overs,
+      legalBallsBowled: 0,
+      runsScored: 0,
+      wicketsFallen: 0,
+      isCompleted: false,
+    })),
+  };
+}
+
 export function createNewMatch(config: NewMatchConfig, ownerId: string): CricketMatch {
   const teamA = config.teamAName.trim().slice(0, 60) || 'Team A';
   const teamB = config.teamBName.trim().slice(0, 60) || 'Team B';
@@ -130,6 +528,17 @@ export function createNewMatch(config: NewMatchConfig, ownerId: string): Cricket
     deriveShortCode(teamB) ||
     'TMB';
 
+  const teamAPlayerCount = Math.max(2, Math.min(25, Math.round(config.teamAPlayerCount ?? 11)));
+  const teamBPlayerCount = Math.max(2, Math.min(25, Math.round(config.teamBPlayerCount ?? 11)));
+  const teamAMaxWickets = Math.max(
+    1,
+    Math.min(teamAPlayerCount, Math.round(config.teamAMaxWickets ?? teamAPlayerCount - 1))
+  );
+  const teamBMaxWickets = Math.max(
+    1,
+    Math.min(teamBPlayerCount, Math.round(config.teamBMaxWickets ?? teamBPlayerCount - 1))
+  );
+
   const tossWinnerIsA = config.tossWinner === teamA;
   const battingFirst =
     (tossWinnerIsA && config.tossDecision === 'bat') ||
@@ -138,26 +547,65 @@ export function createNewMatch(config: NewMatchConfig, ownerId: string): Cricket
       : teamB;
   const bowlingFirst = battingFirst === teamA ? teamB : teamA;
 
+  const isTest = config.format === 'TEST';
+  const testConfig = isTest
+    ? (() => {
+        const raw = config.testConfig || createDefaultTestConfig(5, 90);
+        const totalDays = Math.max(1, Math.min(10, Math.round(raw.totalDays || 5)));
+        const oversPerDay = Math.max(1, Math.min(200, Math.round(raw.oversPerDay || 90)));
+        const sessions =
+          Array.isArray(raw.sessions) && raw.sessions.length > 0
+            ? raw.sessions.slice(0, 6).map((s, idx) => ({
+                id: s.id || `session_${idx + 1}`,
+                name: (s.name || `Session ${idx + 1}`).trim().slice(0, 40),
+                overs: Math.max(1, Math.min(oversPerDay, Math.round(s.overs || 1))),
+                ...(s.startTime ? { startTime: s.startTime.slice(0, 16) } : {}),
+                ...(s.endTime ? { endTime: s.endTime.slice(0, 16) } : {}),
+              }))
+            : getDefaultSessions(oversPerDay);
+        return {
+          totalDays,
+          oversPerDay,
+          sessions,
+          followOnEnabled: Boolean(raw.followOnEnabled),
+          followOnThreshold: Math.max(
+            1,
+            Math.min(2000, Math.round(raw.followOnThreshold || getDefaultFollowOnThreshold(totalDays)))
+          ),
+          declarationEnabled: Boolean(raw.declarationEnabled),
+          maxInningsPerTeam: (raw.maxInningsPerTeam === 1 ? 1 : 2) as 1 | 2,
+          drawEnabled: Boolean(raw.drawEnabled),
+          tieEnabled: Boolean(raw.tieEnabled),
+          allowOversBeyondDaily: Boolean(raw.allowOversBeyondDaily),
+        };
+      })()
+    : undefined;
+
   const innings1 = createInitialInnings(
     battingFirst,
     bowlingFirst,
     config.opener1Name || 'Opener 1',
     config.opener2Name || 'Opener 2',
-    config.openingBowlerName || 'Opening Bowler'
+    config.openingBowlerName || 'Opening Bowler',
+    { inningsNumber: 1 }
   );
 
   const now = Date.now();
-  return {
+  const baseMatch: CricketMatch = {
     id: makeId('match'),
     ownerId: ownerId || 'local',
     title: config.title.trim().slice(0, 120) || `${teamAShort} vs ${teamBShort}`,
     venue: config.venue.trim().slice(0, 120),
     format: config.format,
-    oversLimit: Math.max(1, Math.min(100, Math.round(config.oversLimit))),
+    oversLimit: isTest && testConfig ? testConfig.oversPerDay : Math.max(1, Math.min(100, Math.round(config.oversLimit))),
     teamAName: teamA,
     teamAShort,
     teamBName: teamB,
     teamBShort,
+    teamAPlayerCount,
+    teamBPlayerCount,
+    teamAMaxWickets,
+    teamBMaxWickets,
     tossWinner: config.tossWinner || teamA,
     tossDecision: config.tossDecision,
     status: 'in_progress',
@@ -165,10 +613,27 @@ export function createNewMatch(config: NewMatchConfig, ownerId: string): Cricket
     resultText: `${battingFirst} won toss & chose to ${config.tossDecision === 'bat' ? 'bat' : 'bowl'}`,
     innings1,
     innings2: null,
+    ...(isTest && testConfig
+      ? {
+          innings3: null,
+          innings4: null,
+          testConfig,
+          currentDay: 1,
+          currentSessionIndex: 0,
+          dayBallsBowled: 0,
+          sessionBallsBowled: 0,
+          isDayCompleted: false,
+          isFollowOnEnforced: false,
+          followOnPending: false,
+          dayHistory: [buildInitialDayEntry(1, testConfig)],
+        }
+      : {}),
     visibility: config.visibility === 'private' ? 'private' : 'public',
     createdAtMs: now,
     updatedAtMs: now,
   };
+
+  return baseMatch;
 }
 
 function buildDismissalText(
@@ -201,10 +666,10 @@ function buildDismissalText(
 
 export function recomputeInningsFromBalls(
   innings: InningsData,
-  oversLimit: number,
-  targetScore?: number
+  oversLimit: number | null,
+  targetScore?: number,
+  maxWickets = 10
 ): InningsData {
-  // Reset counters while preserving player rosters
   const battersMap = new Map<string, BatterStats>();
   innings.batters.forEach((b) => {
     battersMap.set(b.id, {
@@ -237,7 +702,6 @@ export function recomputeInningsFromBalls(
   const extras = { wides: 0, noBalls: 0, byes: 0, legByes: 0 };
   const fallOfWickets: FallOfWicket[] = [];
 
-  // Track bowler runs & legal balls per overNumber for maiden calculation
   const overBowlerRuns = new Map<string, { bowlerId: string; legalBalls: number; runs: number }>();
 
   for (const ball of innings.balls) {
@@ -245,7 +709,6 @@ export function recomputeInningsFromBalls(
     const nonStrikerBatter = battersMap.get(ball.nonStrikerId);
     const bowler = bowlersMap.get(ball.bowlerId);
 
-    // If a retired-hurt batter returns to the crease on a subsequent delivery, mark them not out again
     if (batter && !batter.isOut && batter.dismissalText === 'retired hurt') {
       batter.dismissalText = 'not out';
     }
@@ -304,7 +767,6 @@ export function recomputeInningsFromBalls(
       }
     }
 
-    // Track per-over bowler stats for maidens (wides/no-balls/bat runs count against maiden)
     const overKey = `${ball.overNumber}_${ball.bowlerId}`;
     const prevOver = overBowlerRuns.get(overKey) || {
       bowlerId: ball.bowlerId,
@@ -354,7 +816,6 @@ export function recomputeInningsFromBalls(
     }
   }
 
-  // Assign maidens
   for (const entry of overBowlerRuns.values()) {
     if (entry.legalBalls === 6 && entry.runs === 0) {
       const bowler = bowlersMap.get(entry.bowlerId);
@@ -362,9 +823,14 @@ export function recomputeInningsFromBalls(
     }
   }
 
-  const maxBalls = oversLimit * 6;
+  void maxWickets;
+  const oversReached =
+    oversLimit !== null && oversLimit > 0 ? legalBalls >= oversLimit * 6 : false;
   const targetReached = targetScore !== undefined && runs >= targetScore;
-  const isCompleted = wickets >= 10 || legalBalls >= maxBalls || targetReached;
+  const isCompleted =
+    Boolean(innings.isDeclared) ||
+    oversReached ||
+    targetReached;
 
   return {
     ...innings,
@@ -377,6 +843,79 @@ export function recomputeInningsFromBalls(
     fallOfWickets,
     isCompleted,
   };
+}
+
+export function recomputeDayHistory(match: CricketMatch): DayProgress[] {
+  const cfg = match.testConfig;
+  if (!isTestMatch(match) || !cfg) return [];
+
+  const prevByDay = new Map<number, DayProgress>();
+  (match.dayHistory || []).forEach((d) => prevByDay.set(d.dayNumber, d));
+
+  const maxDaySeen = Math.max(
+    match.currentDay || 1,
+    ...(match.dayHistory || []).map((d) => d.dayNumber),
+    1
+  );
+
+  const dayMap = new Map<number, DayProgress>();
+  for (let d = 1; d <= maxDaySeen; d += 1) {
+    const prev = prevByDay.get(d);
+    dayMap.set(d, {
+      dayNumber: d,
+      legalBallsBowled: 0,
+      runsScored: 0,
+      wicketsFallen: 0,
+      isCompleted: Boolean(prev?.isCompleted),
+      ...(prev?.endedManually ? { endedManually: true } : {}),
+      sessions: cfg.sessions.map((s, idx) => ({
+        sessionIndex: idx,
+        name: s.name,
+        scheduledOvers: s.overs,
+        legalBallsBowled: 0,
+        runsScored: 0,
+        wicketsFallen: 0,
+        isCompleted: Boolean(prev?.sessions?.[idx]?.isCompleted),
+      })),
+    });
+  }
+
+  for (const entry of getAllInningsList(match)) {
+    for (const ball of entry.innings.balls) {
+      const dayNum = Math.max(1, ball.dayNumber || 1);
+      const sessIdx = Math.max(
+        0,
+        Math.min(cfg.sessions.length - 1, ball.sessionIndex ?? 0)
+      );
+
+      let dayEntry = dayMap.get(dayNum);
+      if (!dayEntry) {
+        dayEntry = buildInitialDayEntry(dayNum, cfg);
+        dayMap.set(dayNum, dayEntry);
+      }
+
+      const isRetirement =
+        Boolean(ball.isWicket) &&
+        (ball.dismissalType === 'retired_hurt' || ball.dismissalType === 'retired_out');
+
+      dayEntry.runsScored += ball.totalRuns;
+      if (ball.isLegal && !isRetirement) dayEntry.legalBallsBowled += 1;
+      if (ball.isWicket && ball.dismissalType !== 'retired_hurt') {
+        dayEntry.wicketsFallen += 1;
+      }
+
+      const sessionEntry = dayEntry.sessions[sessIdx];
+      if (sessionEntry) {
+        sessionEntry.runsScored += ball.totalRuns;
+        if (ball.isLegal && !isRetirement) sessionEntry.legalBallsBowled += 1;
+        if (ball.isWicket && ball.dismissalType !== 'retired_hurt') {
+          sessionEntry.wicketsFallen += 1;
+        }
+      }
+    }
+  }
+
+  return Array.from(dayMap.values()).sort((a, b) => a.dayNumber - b.dayNumber);
 }
 
 export interface RecordBallInput {
@@ -409,9 +948,11 @@ export function buildBallLabel(input: RecordBallInput): string {
 }
 
 export function applyBallToMatch(match: CricketMatch, input: RecordBallInput): CricketMatch {
-  const activeInnings =
-    match.currentInnings === 1 ? match.innings1 : match.innings2;
+  const activeInnings = getActiveInnings(match);
   if (!activeInnings || activeInnings.isCompleted || match.status === 'completed') {
+    return match;
+  }
+  if (isTestMatch(match) && match.isDayCompleted) {
     return match;
   }
   if (!activeInnings.strikerId || !activeInnings.nonStrikerId || !activeInnings.bowlerId) {
@@ -447,6 +988,9 @@ export function applyBallToMatch(match: CricketMatch, input: RecordBallInput): C
   }
 
   const totalRuns = batsmanRuns + extraRuns;
+  const currentDay = isTestMatch(match) ? match.currentDay || 1 : undefined;
+  const currentSessionIndex = isTestMatch(match) ? match.currentSessionIndex || 0 : undefined;
+
   const ballEvent: BallEvent = {
     id: makeId('ball'),
     overNumber: currentOverNumber,
@@ -468,29 +1012,30 @@ export function applyBallToMatch(match: CricketMatch, input: RecordBallInput): C
     nonStrikerId: activeInnings.nonStrikerId,
     bowlerId: activeInnings.bowlerId,
     label: buildBallLabel({ ...input, extraType: effectiveExtraType, batsmanRuns, extraRuns }),
+    ...(currentDay !== undefined ? { dayNumber: currentDay } : {}),
+    ...(currentSessionIndex !== undefined ? { sessionIndex: currentSessionIndex } : {}),
   };
 
   const nextBalls = [...activeInnings.balls, ballEvent];
-  const targetScore =
-    match.currentInnings === 2 ? match.innings1.runs + 1 : undefined;
+  const targetScore = getTargetScoreForInnings(match, match.currentInnings);
+  const maxWickets = getInningsMaxWickets(match, activeInnings);
 
   let updatedInnings = recomputeInningsFromBalls(
     { ...activeInnings, balls: nextBalls },
-    match.oversLimit,
-    targetScore
+    getOversLimitForInnings(match),
+    targetScore,
+    maxWickets
   );
 
-  // Determine strike rotation & dismissal slot clearing
   let nextStriker = activeInnings.strikerId;
   let nextNonStriker = activeInnings.nonStrikerId;
 
-  // Running runs for strike rotation:
   const runningRuns =
-    input.extraType === 'wide'
+    effectiveExtraType === 'wide'
       ? Math.max(0, extraRuns - 1)
-      : input.extraType === 'noball'
+      : effectiveExtraType === 'noball'
         ? batsmanRuns
-        : input.extraType === 'bye' || input.extraType === 'legbye'
+        : effectiveExtraType === 'bye' || effectiveExtraType === 'legbye'
           ? extraRuns
           : batsmanRuns;
 
@@ -498,14 +1043,12 @@ export function applyBallToMatch(match: CricketMatch, input: RecordBallInput): C
     [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
   }
 
-  // Handle wicket slot clearing
   if (input.isWicket) {
     const outId = input.dismissedBatterId || activeInnings.strikerId;
     if (outId === nextStriker) nextStriker = '';
     else if (outId === nextNonStriker) nextNonStriker = '';
   }
 
-  // End of over strike rotation & require explicit bowler selection for next over
   let nextBowlerId = activeInnings.bowlerId;
   if (isLegal && updatedInnings.legalBalls % 6 === 0 && !updatedInnings.isCompleted) {
     [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
@@ -523,65 +1066,471 @@ export function applyBallToMatch(match: CricketMatch, input: RecordBallInput): C
 }
 
 export function undoLastBallInMatch(match: CricketMatch): CricketMatch {
-  const activeInnings =
-    match.currentInnings === 1 ? match.innings1 : match.innings2;
+  const activeInnings = getActiveInnings(match);
   if (!activeInnings || activeInnings.balls.length === 0) {
     return match;
   }
 
   const lastBall = activeInnings.balls[activeInnings.balls.length - 1];
   const remainingBalls = activeInnings.balls.slice(0, -1);
-  const targetScore =
-    match.currentInnings === 2 ? match.innings1.runs + 1 : undefined;
+  const targetScore = getTargetScoreForInnings(match, match.currentInnings);
+  const maxWickets = getInningsMaxWickets(match, activeInnings);
 
   const recomputed = recomputeInningsFromBalls(
     {
       ...activeInnings,
+      isDeclared: false,
       balls: remainingBalls,
       strikerId: lastBall.strikerId,
       nonStrikerId: lastBall.nonStrikerId,
       bowlerId: lastBall.bowlerId,
     },
-    match.oversLimit,
-    targetScore
+    getOversLimitForInnings(match),
+    targetScore,
+    maxWickets
   );
 
-  // Reopen match if undo reversed the winning/final ball
-  const nextMatch: CricketMatch = {
-    ...match,
-    status: 'in_progress',
-    ...(match.currentInnings === 1
-      ? { innings1: recomputed }
-      : { innings2: recomputed }),
-    updatedAtMs: Date.now(),
-  };
+  let nextMatch = setInningsOnMatch(
+    {
+      ...match,
+      status: 'in_progress',
+      matchOutcome: undefined,
+      updatedAtMs: Date.now(),
+    },
+    match.currentInnings,
+    recomputed
+  );
+
+  if (isTestMatch(nextMatch) && nextMatch.testConfig) {
+    const cfg = nextMatch.testConfig;
+    const targetDay = lastBall.dayNumber || nextMatch.currentDay || 1;
+    const targetSession = Math.max(
+      0,
+      Math.min(cfg.sessions.length - 1, lastBall.sessionIndex ?? nextMatch.currentSessionIndex ?? 0)
+    );
+    const updatedHistory = recomputeDayHistory({
+      ...nextMatch,
+      currentDay: targetDay,
+    });
+    const dayObj = updatedHistory.find((d) => d.dayNumber === targetDay);
+    const dayBalls = dayObj?.legalBallsBowled ?? 0;
+    const sessionBalls = dayObj?.sessions[targetSession]?.legalBallsBowled ?? 0;
+    const dayStillCompleted =
+      !cfg.allowOversBeyondDaily && dayBalls >= cfg.oversPerDay * 6;
+
+    if (dayObj && !dayStillCompleted) {
+      dayObj.isCompleted = false;
+      dayObj.endedManually = false;
+      if (dayObj.sessions[targetSession]) {
+        dayObj.sessions[targetSession].isCompleted = false;
+      }
+    }
+
+    nextMatch = {
+      ...nextMatch,
+      currentDay: targetDay,
+      currentSessionIndex: targetSession,
+      dayBallsBowled: dayBalls,
+      sessionBallsBowled: sessionBalls,
+      isDayCompleted: dayStillCompleted,
+      followOnPending:
+        match.currentInnings === 2 && !recomputed.isCompleted
+          ? false
+          : nextMatch.followOnPending,
+      dayHistory: updatedHistory,
+    };
+  }
 
   nextMatch.resultText = computeLiveResultText(nextMatch);
   return nextMatch;
 }
 
+export function endCurrentInnings(match: CricketMatch): CricketMatch {
+  if (match.status === 'completed') return match;
+  const activeInnings = getActiveInnings(match);
+  if (!activeInnings || activeInnings.isCompleted) return match;
+
+  const completedInnings: InningsData = {
+    ...activeInnings,
+    isCompleted: true,
+  };
+
+  return finalizeMatchState(match, completedInnings);
+}
+
+export function declareCurrentInnings(match: CricketMatch): CricketMatch {
+  if (!isTestMatch(match) || match.status === 'completed') return match;
+  if (match.testConfig && !match.testConfig.declarationEnabled) return match;
+  const activeInnings = getActiveInnings(match);
+  if (!activeInnings || activeInnings.isCompleted) return match;
+
+  const declaredInnings: InningsData = {
+    ...activeInnings,
+    isCompleted: true,
+    isDeclared: true,
+  };
+
+  return finalizeMatchState(match, declaredInnings);
+}
+
+export function startNextInnings(
+  match: CricketMatch,
+  opener1: string,
+  opener2: string,
+  openingBowler: string,
+  enforceFollowOn = false
+): CricketMatch {
+  const maxInnings = getMaxTotalInnings(match);
+  const nextNum = (match.currentInnings + 1) as InningsNumber;
+  if (nextNum > maxInnings) return match;
+
+  const active = getActiveInnings(match);
+  if (!active) return match;
+
+  const { battingTeam, bowlingTeam, isFollowOn } = getNextInningsTeams(
+    match,
+    nextNum,
+    enforceFollowOn
+  );
+
+  const preliminaryWithFollowOn: CricketMatch = {
+    ...match,
+    isFollowOnEnforced: nextNum === 3 ? enforceFollowOn : match.isFollowOnEnforced,
+    followOnPending: false,
+  };
+  const targetScore = getTargetScoreForInnings(preliminaryWithFollowOn, nextNum);
+
+  const newInnings = createInitialInnings(
+    battingTeam,
+    bowlingTeam,
+    opener1,
+    opener2,
+    openingBowler,
+    {
+      inningsNumber: nextNum,
+      isFollowOn,
+      targetScore: targetScore ?? null,
+    }
+  );
+
+  let nextMatch = setInningsOnMatch(
+    {
+      ...preliminaryWithFollowOn,
+      currentInnings: nextNum,
+      updatedAtMs: Date.now(),
+    },
+    match.currentInnings,
+    { ...active, isCompleted: true }
+  );
+  nextMatch = setInningsOnMatch(nextMatch, nextNum, newInnings);
+  nextMatch.resultText = computeLiveResultText(nextMatch);
+  return nextMatch;
+}
+
+export function advanceSession(match: CricketMatch): CricketMatch {
+  if (!isTestMatch(match) || !match.testConfig || match.status === 'completed') {
+    return match;
+  }
+  const cfg = match.testConfig;
+  const currentDay = match.currentDay || 1;
+  const currentSessIdx = match.currentSessionIndex || 0;
+  const nextSessIdx = currentSessIdx + 1;
+
+  const dayHistory = recomputeDayHistory(match);
+  const dayEntry = dayHistory.find((d) => d.dayNumber === currentDay);
+  if (dayEntry && dayEntry.sessions[currentSessIdx]) {
+    dayEntry.sessions[currentSessIdx].isCompleted = true;
+  }
+
+  if (nextSessIdx >= cfg.sessions.length) {
+    return endCurrentDay({ ...match, dayHistory });
+  }
+
+  const nextMatch: CricketMatch = {
+    ...match,
+    currentSessionIndex: nextSessIdx,
+    sessionBallsBowled: dayEntry?.sessions[nextSessIdx]?.legalBallsBowled ?? 0,
+    dayHistory,
+    updatedAtMs: Date.now(),
+  };
+  nextMatch.resultText = computeLiveResultText(nextMatch);
+  return nextMatch;
+}
+
+export function endCurrentDay(match: CricketMatch, endedManually = false): CricketMatch {
+  if (!isTestMatch(match) || !match.testConfig || match.status === 'completed') {
+    return match;
+  }
+  const currentDay = match.currentDay || 1;
+  const dayHistory = recomputeDayHistory(match);
+  const dayEntry = dayHistory.find((d) => d.dayNumber === currentDay);
+  if (dayEntry) {
+    dayEntry.isCompleted = true;
+    if (endedManually) dayEntry.endedManually = true;
+    dayEntry.sessions.forEach((s) => {
+      s.isCompleted = true;
+    });
+  }
+
+  const nextMatch: CricketMatch = {
+    ...match,
+    isDayCompleted: true,
+    dayHistory,
+    updatedAtMs: Date.now(),
+  };
+  nextMatch.resultText = computeLiveResultText(nextMatch);
+  return nextMatch;
+}
+
+export function startNextDay(match: CricketMatch): CricketMatch {
+  if (!isTestMatch(match) || !match.testConfig || match.status === 'completed') {
+    return match;
+  }
+  const cfg = match.testConfig;
+  const currentDay = match.currentDay || 1;
+  if (currentDay >= cfg.totalDays) return match;
+
+  const nextDay = currentDay + 1;
+  const dayHistory = recomputeDayHistory(match);
+  const existingCurrent = dayHistory.find((d) => d.dayNumber === currentDay);
+  if (existingCurrent) {
+    existingCurrent.isCompleted = true;
+    existingCurrent.sessions.forEach((s) => {
+      s.isCompleted = true;
+    });
+  }
+  if (!dayHistory.some((d) => d.dayNumber === nextDay)) {
+    dayHistory.push(buildInitialDayEntry(nextDay, cfg));
+  }
+
+  const nextMatch: CricketMatch = {
+    ...match,
+    currentDay: nextDay,
+    currentSessionIndex: 0,
+    dayBallsBowled: 0,
+    sessionBallsBowled: 0,
+    isDayCompleted: false,
+    dayHistory,
+    updatedAtMs: Date.now(),
+  };
+  nextMatch.resultText = computeLiveResultText(nextMatch);
+  return nextMatch;
+}
+
+export function completeMatchWithOutcome(
+  match: CricketMatch,
+  outcome: 'auto' | 'draw' | 'tie' | 'abandoned' | 'no_result'
+): CricketMatch {
+  let next: CricketMatch = {
+    ...match,
+    status: 'completed',
+    innings1: { ...match.innings1, isCompleted: true },
+    innings2: match.innings2 ? { ...match.innings2, isCompleted: true } : null,
+    innings3: match.innings3 ? { ...match.innings3, isCompleted: true } : match.innings3 ?? null,
+    innings4: match.innings4 ? { ...match.innings4, isCompleted: true } : match.innings4 ?? null,
+    followOnPending: false,
+    updatedAtMs: Date.now(),
+  };
+
+  if (outcome === 'draw') {
+    next.matchOutcome = 'draw';
+    next.resultText = 'Match Drawn';
+    return next;
+  }
+  if (outcome === 'tie') {
+    next.matchOutcome = 'tie';
+    next.resultText = 'Match Tied';
+    return next;
+  }
+  if (outcome === 'abandoned') {
+    next.matchOutcome = 'abandoned';
+    next.resultText = 'Match Abandoned';
+    return next;
+  }
+  if (outcome === 'no_result') {
+    next.matchOutcome = 'no_result';
+    next.resultText = 'No Result';
+    return next;
+  }
+
+  if (isTestMatch(next)) {
+    const computed = computeTestOutcome(next);
+    next.matchOutcome = computed.outcome;
+    next.resultText = computed.text;
+    return next;
+  }
+
+  if (!next.innings2) {
+    next.matchOutcome = 'no_result';
+    next.resultText = 'No Result';
+  } else {
+    next.resultText = computeLiveResultText(next);
+    if (next.resultText === 'Match Tied') next.matchOutcome = 'tie';
+    else if (next.resultText.includes('wicket')) next.matchOutcome = 'win_wickets';
+    else if (next.resultText.includes('run')) next.matchOutcome = 'win_runs';
+  }
+  return next;
+}
+
+function computeTestOutcome(match: CricketMatch): { outcome: MatchOutcome; text: string } {
+  const cfg = match.testConfig;
+  const maxInnings = getMaxTotalInnings(match);
+  const inn1 = match.innings1;
+  const inn2 = match.innings2;
+  const inn3 = match.innings3 ?? null;
+  const inn4 = match.innings4 ?? null;
+
+  // Innings victory after follow-on (after innings 3 completes)
+  if (match.isFollowOnEnforced && inn2 && inn3 && inn3.isCompleted && !inn4) {
+    const followOnTeam = inn3.battingTeam;
+    const leadTeam = inn3.bowlingTeam;
+    const followOnTotal = inn2.runs + inn3.runs;
+    if (followOnTotal < inn1.runs) {
+      const margin = inn1.runs - followOnTotal;
+      return {
+        outcome: 'win_innings',
+        text: `${leadTeam} won by an innings and ${margin} ${margin === 1 ? 'run' : 'runs'}`,
+      };
+    }
+    void followOnTeam;
+  }
+
+  // Final innings outcome (4th innings, or 2nd innings if maxInningsPerTeam === 1)
+  const finalInnings = maxInnings === 4 ? inn4 : inn2;
+  if (finalInnings) {
+    const battingTeam = finalInnings.battingTeam;
+    const bowlingTeam = finalInnings.bowlingTeam;
+    const batTotal = getTeamTotalRuns(match, battingTeam);
+    const bowlTotal = getTeamTotalRuns(match, bowlingTeam);
+    const batMaxWkts = getInningsMaxWickets(match, finalInnings);
+
+    if (batTotal > bowlTotal) {
+      const wktsLeft = Math.max(1, batMaxWkts - finalInnings.wickets);
+      return {
+        outcome: 'win_wickets',
+        text: `${battingTeam} won by ${wktsLeft} ${wktsLeft === 1 ? 'wicket' : 'wickets'}`,
+      };
+    }
+
+    if (finalInnings.isCompleted) {
+      if (batTotal === bowlTotal) {
+        if (cfg && !cfg.tieEnabled) {
+          return { outcome: 'draw', text: 'Match Drawn' };
+        }
+        return { outcome: 'tie', text: 'Match Tied' };
+      }
+      const margin = bowlTotal - batTotal;
+      return {
+        outcome: 'win_runs',
+        text: `${bowlingTeam} won by ${margin} ${margin === 1 ? 'run' : 'runs'}`,
+      };
+    }
+  }
+
+  if (cfg && cfg.drawEnabled) {
+    return { outcome: 'draw', text: 'Match Drawn' };
+  }
+  const totalA = getTeamTotalRuns(match, match.teamAName);
+  const totalB = getTeamTotalRuns(match, match.teamBName);
+  if (totalA === totalB) {
+    return { outcome: 'tie', text: 'Match Tied' };
+  }
+  const leader = totalA > totalB ? match.teamAName : match.teamBName;
+  const margin = Math.abs(totalA - totalB);
+  return {
+    outcome: 'win_runs',
+    text: `${leader} won by ${margin} ${margin === 1 ? 'run' : 'runs'}`,
+  };
+}
+
 export function normalizeCompletedResultText(
   status: CricketMatch['status'],
   innings2: InningsData | null | undefined,
-  resultText: string
+  resultText: string,
+  format?: MatchFormat
 ): string {
   const cleaned = resultText.trim();
+  if (format === 'TEST' && cleaned) return cleaned;
   if (status === 'completed' && (!innings2 || /\bmatch concluded\b/i.test(cleaned))) {
     return 'No Result';
   }
   return cleaned;
 }
 
+export function getLeadTrailText(match: CricketMatch): string {
+  const active = getActiveInnings(match);
+  if (!active) return match.resultText || '';
+
+  if (!isTestMatch(match)) {
+    return computeLiveResultText(match);
+  }
+
+  if (match.status === 'completed') {
+    return match.resultText;
+  }
+
+  const maxInnings = getMaxTotalInnings(match);
+  const day = match.currentDay || 1;
+  const sessIdx = match.currentSessionIndex || 0;
+  const daySuffix = `Day ${day} · Session ${sessIdx + 1}`;
+
+  if (match.currentInnings === 1) {
+    return `${active.battingTeam} ${formatInningsScore(match, active)} (${formatOvers(active.legalBalls)} ov) · ${daySuffix}`;
+  }
+
+  const batTeam = active.battingTeam;
+  const bowlTeam = active.bowlingTeam;
+  const batTotal = getTeamTotalRuns(match, batTeam);
+  const bowlTotal = getTeamTotalRuns(match, bowlTeam);
+  const diff = batTotal - bowlTotal;
+
+  // Final chase innings
+  if (match.currentInnings === maxInnings) {
+    const needed = bowlTotal - batTotal + 1;
+    if (needed <= 0) {
+      const wktsLeft = Math.max(1, getInningsMaxWickets(match, active) - active.wickets);
+      return `${batTeam} won by ${wktsLeft} ${wktsLeft === 1 ? 'wicket' : 'wickets'}`;
+    }
+    return `${batTeam} need ${needed} ${needed === 1 ? 'run' : 'runs'} to win`;
+  }
+
+  if (match.followOnPending) {
+    const deficit = getFollowOnDeficit(match);
+    return `${match.innings1.battingTeam} lead by ${deficit} ${deficit === 1 ? 'run' : 'runs'} · Follow-on available`;
+  }
+
+  if (diff > 0) {
+    return `${batTeam} lead by ${diff} ${diff === 1 ? 'run' : 'runs'}`;
+  }
+  if (diff < 0) {
+    const trail = Math.abs(diff);
+    return `${batTeam} trail by ${trail} ${trail === 1 ? 'run' : 'runs'}`;
+  }
+  return 'Scores level';
+}
+
 export function computeLiveResultText(match: CricketMatch): string {
+  if (isTestMatch(match)) {
+    if (match.status === 'completed') {
+      if (match.matchOutcome === 'draw') return 'Match Drawn';
+      if (match.matchOutcome === 'tie') return 'Match Tied';
+      if (match.matchOutcome === 'abandoned') return 'Match Abandoned';
+      if (match.matchOutcome === 'no_result') return 'No Result';
+      return computeTestOutcome(match).text;
+    }
+    return getLeadTrailText(match);
+  }
+
   if (match.status === 'completed' && !match.innings2) {
     return 'No Result';
   }
   if (match.currentInnings === 1) {
     const inn1 = match.innings1;
+    const maxW1 = getInningsMaxWickets(match, inn1);
     if (inn1.isCompleted) {
-      return `${inn1.battingTeam} ${formatScore(inn1.runs, inn1.wickets)} (${formatOvers(inn1.legalBalls)} ov) | Target ${inn1.runs + 1}`;
+      return `${inn1.battingTeam} ${formatScore(inn1.runs, inn1.wickets, '/', maxW1)} (${formatOvers(inn1.legalBalls)} ov) | Target ${inn1.runs + 1}`;
     }
-    return `${inn1.battingTeam} ${formatScore(inn1.runs, inn1.wickets)} (${formatOvers(inn1.legalBalls)}/${match.oversLimit} ov)`;
+    return `${inn1.battingTeam} ${formatInningsScore(match, inn1)} (${formatOvers(inn1.legalBalls)}/${match.oversLimit} ov)`;
   }
 
   const inn1 = match.innings1;
@@ -589,8 +1538,9 @@ export function computeLiveResultText(match: CricketMatch): string {
   if (!inn2) return match.resultText;
 
   const target = inn1.runs + 1;
+  const maxW2 = getInningsMaxWickets(match, inn2);
   if (inn2.runs >= target) {
-    const wicketsLeft = Math.max(1, 10 - inn2.wickets);
+    const wicketsLeft = Math.max(1, maxW2 - inn2.wickets);
     return `${inn2.battingTeam} won by ${wicketsLeft} ${wicketsLeft === 1 ? 'wicket' : 'wickets'}`;
   }
 
@@ -611,17 +1561,125 @@ function finalizeMatchState(
   match: CricketMatch,
   updatedInnings: InningsData
 ): CricketMatch {
-  const isSecondInningsDone =
-    match.currentInnings === 2 && updatedInnings.isCompleted;
+  let nextMatch = setInningsOnMatch(
+    {
+      ...match,
+      updatedAtMs: Date.now(),
+    },
+    match.currentInnings,
+    updatedInnings
+  );
 
-  const nextMatch: CricketMatch = {
-    ...match,
-    status: isSecondInningsDone ? 'completed' : 'in_progress',
-    ...(match.currentInnings === 1
-      ? { innings1: updatedInnings }
-      : { innings2: updatedInnings }),
-    updatedAtMs: Date.now(),
+  if (!isTestMatch(nextMatch)) {
+    const isSecondInningsDone =
+      match.currentInnings === 2 && updatedInnings.isCompleted;
+    nextMatch.status = isSecondInningsDone ? 'completed' : 'in_progress';
+    if (isSecondInningsDone) {
+      const text = computeLiveResultText(nextMatch);
+      nextMatch.resultText = text;
+      nextMatch.matchOutcome =
+        text === 'Match Tied'
+          ? 'tie'
+          : text.includes('wicket')
+            ? 'win_wickets'
+            : 'win_runs';
+    } else {
+      nextMatch.resultText = computeLiveResultText(nextMatch);
+    }
+    return nextMatch;
+  }
+
+  // TEST MATCH post-ball / post-declaration state machine
+  const cfg = nextMatch.testConfig || createDefaultTestConfig(5, 90);
+  const currentDay = nextMatch.currentDay || 1;
+  let currentSessIdx = nextMatch.currentSessionIndex || 0;
+
+  const dayHistory = recomputeDayHistory(nextMatch);
+  const dayEntry = dayHistory.find((d) => d.dayNumber === currentDay);
+  const dayBalls = dayEntry?.legalBallsBowled ?? 0;
+
+  // Auto-advance session when scheduled overs for the session finish (if not last session)
+  if (dayEntry) {
+    const currSess = dayEntry.sessions[currentSessIdx];
+    if (
+      currSess &&
+      currSess.legalBallsBowled >= currSess.scheduledOvers * 6 &&
+      currentSessIdx < cfg.sessions.length - 1
+    ) {
+      currSess.isCompleted = true;
+      currentSessIdx += 1;
+    }
+  }
+
+  const sessionBalls = dayEntry?.sessions[currentSessIdx]?.legalBallsBowled ?? 0;
+  let isDayCompleted = Boolean(nextMatch.isDayCompleted);
+
+  if (
+    !cfg.allowOversBeyondDaily &&
+    dayBalls >= cfg.oversPerDay * 6 &&
+    !isDayCompleted
+  ) {
+    isDayCompleted = true;
+    if (dayEntry) {
+      dayEntry.isCompleted = true;
+      dayEntry.sessions.forEach((s) => {
+        s.isCompleted = true;
+      });
+    }
+  }
+
+  nextMatch = {
+    ...nextMatch,
+    currentSessionIndex: currentSessIdx,
+    dayBallsBowled: dayBalls,
+    sessionBallsBowled: sessionBalls,
+    isDayCompleted,
+    dayHistory,
   };
+
+  const maxInnings = getMaxTotalInnings(nextMatch);
+
+  // Follow-on check after innings 2 completes
+  if (
+    nextMatch.currentInnings === 2 &&
+    updatedInnings.isCompleted &&
+    cfg.followOnEnabled &&
+    cfg.maxInningsPerTeam === 2 &&
+    !nextMatch.innings3
+  ) {
+    const deficit = nextMatch.innings1.runs - updatedInnings.runs;
+    nextMatch.followOnPending = deficit >= cfg.followOnThreshold;
+  }
+
+  // Innings victory check after innings 3 completes (if follow-on was enforced)
+  if (
+    nextMatch.currentInnings === 3 &&
+    updatedInnings.isCompleted &&
+    nextMatch.isFollowOnEnforced &&
+    nextMatch.innings2
+  ) {
+    const followOnTotal = nextMatch.innings2.runs + updatedInnings.runs;
+    if (followOnTotal < nextMatch.innings1.runs) {
+      const outcome = computeTestOutcome(nextMatch);
+      nextMatch.status = 'completed';
+      nextMatch.matchOutcome = outcome.outcome;
+      nextMatch.resultText = outcome.text;
+      return nextMatch;
+    }
+  }
+
+  // Final innings completion check
+  if (nextMatch.currentInnings === maxInnings) {
+    const batTotal = getTeamTotalRuns(nextMatch, updatedInnings.battingTeam);
+    const bowlTotal = getTeamTotalRuns(nextMatch, updatedInnings.bowlingTeam);
+    if (batTotal > bowlTotal || updatedInnings.isCompleted) {
+      const outcome = computeTestOutcome(nextMatch);
+      nextMatch.status = 'completed';
+      nextMatch.matchOutcome = outcome.outcome;
+      nextMatch.resultText = outcome.text;
+      return nextMatch;
+    }
+  }
 
   nextMatch.resultText = computeLiveResultText(nextMatch);
   return nextMatch;
@@ -728,15 +1786,14 @@ export function getOverSummaries(
 
 export function getMinAllowedOvers(match: CricketMatch): number {
   const maxLegalBalls = Math.max(
-    match.innings1.legalBalls,
-    match.innings2 ? match.innings2.legalBalls : 0
+    ...getAllInningsList(match).map((entry) => entry.innings.legalBalls)
   );
   return Math.max(1, Math.ceil(maxLegalBalls / 6));
 }
 
 export function renamePlayerInMatch(
   match: CricketMatch,
-  inningsNum: 1 | 2,
+  inningsNum: InningsNumber,
   role: 'batter' | 'bowler',
   playerId: string,
   newName: string
@@ -744,7 +1801,7 @@ export function renamePlayerInMatch(
   const cleaned = newName.trim().slice(0, 50);
   if (!cleaned) return match;
 
-  const targetInnings = inningsNum === 1 ? match.innings1 : match.innings2;
+  const targetInnings = getInningsByNumber(match, inningsNum);
   if (!targetInnings) return match;
 
   const patchedInnings: InningsData = {
@@ -763,14 +1820,15 @@ export function renamePlayerInMatch(
         : targetInnings.bowlers,
   };
 
-  const targetScore = inningsNum === 2 ? match.innings1.runs + 1 : undefined;
+  const targetScore = getTargetScoreForInnings(match, inningsNum);
+  const maxWkts = getInningsMaxWickets(match, patchedInnings);
   const recomputed = recomputeInningsFromBalls(
     patchedInnings,
-    match.oversLimit,
-    targetScore
+    getOversLimitForInnings(match),
+    targetScore,
+    maxWkts
   );
 
-  // Preserve active crease pointers & manual completion flag
   const finalInnings: InningsData = {
     ...recomputed,
     strikerId: targetInnings.strikerId,
@@ -779,19 +1837,27 @@ export function renamePlayerInMatch(
     isCompleted: targetInnings.isCompleted || recomputed.isCompleted,
   };
 
-  return {
-    ...match,
-    ...(inningsNum === 1 ? { innings1: finalInnings } : { innings2: finalInnings }),
-    updatedAtMs: Date.now(),
-  };
+  return setInningsOnMatch(
+    {
+      ...match,
+      updatedAtMs: Date.now(),
+    },
+    inningsNum,
+    finalInnings
+  );
 }
 
 export interface EditMatchDetailsInput {
+  format?: MatchFormat;
   teamAName: string;
   teamAShort: string;
   teamBName: string;
   teamBShort: string;
   oversLimit: number;
+  teamAPlayerCount?: number;
+  teamBPlayerCount?: number;
+  teamAMaxWickets?: number;
+  teamBMaxWickets?: number;
   visibility?: MatchVisibility;
   strikerName?: string;
   nonStrikerName?: string;
@@ -802,10 +1868,19 @@ export function updateMatchDetails(
   match: CricketMatch,
   input: EditMatchDetailsInput
 ): CricketMatch {
-  const minOvers = getMinAllowedOvers(match);
+  const nextFormat: MatchFormat = input.format
+    ? input.format
+    : isTestMatch(match)
+      ? 'TEST'
+      : match.format;
+  const isTest = nextFormat === 'TEST';
+  const minOvers = isTest
+    ? Math.max(1, Math.ceil((match.dayBallsBowled || 0) / 6))
+    : getMinAllowedOvers(match);
+  const maxOversAllowed = isTest ? 200 : 100;
   const nextOvers = Math.max(
     minOvers,
-    Math.min(100, Math.round(Number(input.oversLimit) || match.oversLimit))
+    Math.min(maxOversAllowed, Math.round(Number(input.oversLimit) || match.oversLimit))
   );
 
   const oldTeamA = match.teamAName;
@@ -824,6 +1899,29 @@ export function updateMatchDetails(
     deriveShortCode(nextTeamB) ||
     oldShortB;
 
+  const nextTeamAPlayers = Math.max(
+    2,
+    Math.min(25, Math.round(input.teamAPlayerCount ?? match.teamAPlayerCount ?? 11))
+  );
+  const nextTeamBPlayers = Math.max(
+    2,
+    Math.min(25, Math.round(input.teamBPlayerCount ?? match.teamBPlayerCount ?? 11))
+  );
+  const nextTeamAMaxWkts = Math.max(
+    1,
+    Math.min(
+      nextTeamAPlayers,
+      Math.round(input.teamAMaxWickets ?? match.teamAMaxWickets ?? nextTeamAPlayers - 1)
+    )
+  );
+  const nextTeamBMaxWkts = Math.max(
+    1,
+    Math.min(
+      nextTeamBPlayers,
+      Math.round(input.teamBMaxWickets ?? match.teamBMaxWickets ?? nextTeamBPlayers - 1)
+    )
+  );
+
   const remapTeam = (name: string): string => {
     if (name === oldTeamA) return nextTeamA;
     if (name === oldTeamB) return nextTeamB;
@@ -837,18 +1935,28 @@ export function updateMatchDetails(
       ? `${nextShortA} vs ${nextShortB}`
       : match.title;
 
+  const tempMatchMeta = {
+    teamAName: nextTeamA,
+    teamBName: nextTeamB,
+    teamAPlayerCount: nextTeamAPlayers,
+    teamBPlayerCount: nextTeamBPlayers,
+    teamAMaxWickets: nextTeamAMaxWkts,
+    teamBMaxWickets: nextTeamBMaxWkts,
+  };
+
   const updateInningsTeamAndPlayers = (
     inn: InningsData,
     isActiveInnings: boolean,
-    targetScore?: number
+    inningsNum: InningsNumber
   ): InningsData => {
     const cleanStriker = input.strikerName?.trim().slice(0, 50);
     const cleanNonStriker = input.nonStrikerName?.trim().slice(0, 50);
     const cleanBowler = input.bowlerName?.trim().slice(0, 50);
+    const nextBattingTeam = remapTeam(inn.battingTeam);
 
     const patched: InningsData = {
       ...inn,
-      battingTeam: remapTeam(inn.battingTeam),
+      battingTeam: nextBattingTeam,
       bowlingTeam: remapTeam(inn.bowlingTeam),
       batters: isActiveInnings
         ? inn.batters.map((b) => {
@@ -871,7 +1979,18 @@ export function updateMatchDetails(
         : inn.bowlers,
     };
 
-    const recomputed = recomputeInningsFromBalls(patched, nextOvers, targetScore);
+    const maxWkts = getTeamMaxWickets(tempMatchMeta, nextBattingTeam);
+    const targetScore = isTest
+      ? getTargetScoreForInnings(match, inningsNum)
+      : inningsNum === 2
+        ? match.innings1.runs + 1
+        : undefined;
+    const recomputed = recomputeInningsFromBalls(
+      patched,
+      isTest ? null : nextOvers,
+      targetScore,
+      maxWkts
+    );
     return {
       ...recomputed,
       strikerId: inn.strikerId,
@@ -881,32 +2000,82 @@ export function updateMatchDetails(
     };
   };
 
-  const nextInn1 = updateInningsTeamAndPlayers(
-    match.innings1,
-    match.currentInnings === 1
-  );
+  const nextInn1 = updateInningsTeamAndPlayers(match.innings1, match.currentInnings === 1, 1);
   const nextInn2 = match.innings2
-    ? updateInningsTeamAndPlayers(
-        match.innings2,
-        match.currentInnings === 2,
-        nextInn1.runs + 1
-      )
+    ? updateInningsTeamAndPlayers(match.innings2, match.currentInnings === 2, 2)
     : null;
+  const nextInn3 = match.innings3
+    ? updateInningsTeamAndPlayers(match.innings3, match.currentInnings === 3, 3)
+    : match.innings3 ?? null;
+  const nextInn4 = match.innings4
+    ? updateInningsTeamAndPlayers(match.innings4, match.currentInnings === 4, 4)
+    : match.innings4 ?? null;
+
+  const nextTestConfig = isTest
+    ? match.testConfig
+      ? { ...match.testConfig, oversPerDay: nextOvers }
+      : createDefaultTestConfig(5, nextOvers)
+    : undefined;
 
   const updatedMatch: CricketMatch = {
     ...match,
     title: nextTitle,
+    format: nextFormat,
     oversLimit: nextOvers,
     teamAName: nextTeamA,
     teamAShort: nextShortA,
     teamBName: nextTeamB,
     teamBShort: nextShortB,
+    teamAPlayerCount: nextTeamAPlayers,
+    teamBPlayerCount: nextTeamBPlayers,
+    teamAMaxWickets: nextTeamAMaxWkts,
+    teamBMaxWickets: nextTeamBMaxWkts,
     tossWinner: remapTeam(match.tossWinner),
     innings1: nextInn1,
     innings2: nextInn2,
+    ...(isTest
+      ? {
+          innings3: nextInn3 ?? null,
+          innings4: nextInn4 ?? null,
+          testConfig: nextTestConfig,
+          currentDay: match.currentDay ?? 1,
+          currentSessionIndex: match.currentSessionIndex ?? 0,
+          dayBallsBowled:
+            match.dayBallsBowled ??
+            nextInn1.legalBalls +
+              (nextInn2?.legalBalls ?? 0) +
+              (nextInn3?.legalBalls ?? 0) +
+              (nextInn4?.legalBalls ?? 0),
+          sessionBallsBowled: match.sessionBallsBowled ?? 0,
+          isDayCompleted: Boolean(match.isDayCompleted),
+          isFollowOnEnforced: Boolean(match.isFollowOnEnforced),
+          followOnPending: Boolean(match.followOnPending),
+        }
+      : {
+          ...(match.innings3 !== undefined ? { innings3: nextInn3 } : {}),
+          ...(match.innings4 !== undefined ? { innings4: nextInn4 } : {}),
+        }),
     ...(input.visibility ? { visibility: input.visibility } : {}),
     updatedAtMs: Date.now(),
   };
+
+  if (isTest && nextTestConfig) {
+    const recomputedHistory = recomputeDayHistory(updatedMatch);
+    updatedMatch.dayHistory =
+      recomputedHistory.length > 0
+        ? recomputedHistory
+        : [buildInitialDayEntry(updatedMatch.currentDay ?? 1, nextTestConfig)];
+    const currentDayEntry = updatedMatch.dayHistory.find(
+      (d) => d.dayNumber === (updatedMatch.currentDay ?? 1)
+    );
+    if (currentDayEntry && match.dayBallsBowled === undefined) {
+      updatedMatch.dayBallsBowled = currentDayEntry.legalBallsBowled;
+      const currentSession = currentDayEntry.sessions[updatedMatch.currentSessionIndex ?? 0];
+      if (currentSession) {
+        updatedMatch.sessionBallsBowled = currentSession.legalBallsBowled;
+      }
+    }
+  }
 
   updatedMatch.resultText = computeLiveResultText(updatedMatch);
   return updatedMatch;
@@ -982,14 +2151,10 @@ export function getKnownTeamsWithShortCodes(
   sorted.forEach((m) => {
     register(m.teamAName, m.teamAShort);
     register(m.teamBName, m.teamBShort);
-    if (m.innings1) {
-      register(m.innings1.battingTeam);
-      register(m.innings1.bowlingTeam);
-    }
-    if (m.innings2) {
-      register(m.innings2.battingTeam);
-      register(m.innings2.bowlingTeam);
-    }
+    getAllInningsList(m).forEach(({ innings }) => {
+      register(innings.battingTeam);
+      register(innings.bowlingTeam);
+    });
   });
 
   return Array.from(map.values()).sort((a, b) =>
@@ -1037,8 +2202,7 @@ export function getTeamPlayerHistory(
   };
 
   sorted.forEach((m) => {
-    collectFromInnings(m.innings1);
-    collectFromInnings(m.innings2);
+    getAllInningsList(m).forEach(({ innings }) => collectFromInnings(innings));
   });
 
   const allPlayers = Array.from(playerMap.values()).sort((a, b) =>
@@ -1151,6 +2315,8 @@ export interface WormWicket {
   overDisplay: string;
   runs: number;
   batterName: string;
+  batterRuns: number;
+  batterBalls: number;
   dismissalText: string;
 }
 
@@ -1185,6 +2351,7 @@ export function getInningsWormData(innings: InningsData): InningsWormData {
   ];
   const wicketsList: WormWicket[] = [];
 
+  const batterStats = new Map<string, { runs: number; balls: number }>();
   let runs = 0;
   let wickets = 0;
   let legalBalls = 0;
@@ -1193,6 +2360,20 @@ export function getInningsWormData(innings: InningsData): InningsWormData {
     const isRetirementBall =
       Boolean(ball.isWicket) &&
       (ball.dismissalType === 'retired_hurt' || ball.dismissalType === 'retired_out');
+
+    if (ball.strikerId && ball.extraType !== 'wide') {
+      const current = batterStats.get(ball.strikerId) || { runs: 0, balls: 0 };
+      if (ball.extraType === 'noball') {
+        current.balls += 1;
+        current.runs += ball.batsmanRuns;
+      } else if (ball.extraType === 'bye' || ball.extraType === 'legbye') {
+        current.balls += 1;
+      } else if (!isRetirementBall) {
+        current.balls += 1;
+        current.runs += ball.batsmanRuns;
+      }
+      batterStats.set(ball.strikerId, current);
+    }
 
     runs += ball.totalRuns;
     if (ball.isLegal && !isRetirementBall) {
@@ -1206,6 +2387,7 @@ export function getInningsWormData(innings: InningsData): InningsWormData {
       wickets += 1;
       const outId = ball.dismissedBatterId || ball.strikerId;
       const batterName = batterNames.get(outId) || 'Batter';
+      const outStats = batterStats.get(outId) || { runs: 0, balls: 0 };
       const bowlerName = bowlerNames.get(ball.bowlerId) || 'Bowler';
       const dismissalText = buildDismissalText(
         ball.dismissalType || 'bowled',
@@ -1218,6 +2400,8 @@ export function getInningsWormData(innings: InningsData): InningsWormData {
         overDisplay,
         runs,
         batterName,
+        batterRuns: outStats.runs,
+        batterBalls: outStats.balls,
         dismissalText,
       });
     }

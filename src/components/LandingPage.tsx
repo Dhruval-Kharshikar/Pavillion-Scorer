@@ -467,11 +467,11 @@ export function LandingPage({
                   transition={{ duration: 0.16 }}
                   className="rounded-xl overflow-hidden border border-sky-200 dark:border-sky-500/40"
                 >
-                  <div className="px-3.5 py-2 bg-sky-200/80 dark:bg-sky-600 text-xs font-bold text-slate-900 dark:text-white flex justify-between">
+                  <div className="px-3.5 py-2 bg-sky-200/90 dark:bg-[#070E20] border-b border-sky-300/90 dark:border-slate-800 text-xs font-bold text-slate-900 dark:text-white flex justify-between">
                     <span>Royal Strikers Batting</span>
                     <span className="font-mono tabular-nums">178/5 (20.0 ov)</span>
                   </div>
-                  <div className="bg-slate-50 dark:bg-[#070E20] px-3.5 py-2 grid grid-cols-5 text-[11px] font-mono text-slate-700 dark:text-slate-200 tabular-nums">
+                  <div className="bg-white dark:bg-[#0D2144] px-3.5 py-2 grid grid-cols-5 text-[11px] font-mono text-slate-700 dark:text-slate-200 tabular-nums">
                     <span className="col-span-2 font-sans font-semibold">A. Sharma *</span>
                     <span className="text-right font-bold">68</span>
                     <span className="text-right">41b</span>
@@ -489,11 +489,11 @@ export function LandingPage({
                   transition={{ duration: 0.16 }}
                   className="rounded-xl overflow-hidden border border-sky-200 dark:border-sky-500/40"
                 >
-                  <div className="px-3.5 py-2 bg-sky-200/80 dark:bg-sky-600 text-xs font-bold text-slate-900 dark:text-white flex justify-between">
+                  <div className="px-3.5 py-2 bg-sky-200/90 dark:bg-[#070E20] border-b border-sky-300/90 dark:border-slate-800 text-xs font-bold text-slate-900 dark:text-white flex justify-between">
                     <span>Over-by-Over Log &amp; Extras</span>
                     <span className="font-mono tabular-nums">Over 20 · 14 runs</span>
                   </div>
-                  <div className="bg-slate-50 dark:bg-[#070E20] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+                  <div className="bg-white dark:bg-[#0D2144] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
                     <div className="flex items-center gap-1">
                       <span className="px-2 py-0.5 rounded bg-blue-600 text-white">4</span>
                       <span className="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800">1</span>

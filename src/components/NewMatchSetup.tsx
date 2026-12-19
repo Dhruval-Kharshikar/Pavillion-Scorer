@@ -7,15 +7,18 @@ import {
   MatchFormat,
   MatchVisibility,
   NewMatchConfig,
+  TestMatchConfig,
   TossDecision,
 } from '../types/cricket';
 import {
+  createDefaultTestConfig,
   deriveShortCode,
   getKnownTeamsWithShortCodes,
   getTeamPlayerHistory,
 } from '../utils/scoringEngine';
 import { AutocompleteInput } from './AutocompleteInput';
 import { FormErrorBanner } from './FormErrorBanner';
+import { TestMatchSetupSection } from './TestMatchSetupSection';
 
 interface NewMatchSetupProps {
   user: User | null;
@@ -40,7 +43,37 @@ const FORMAT_OVERS: Record<MatchFormat, number> = {
   T20: 20,
   ODI: 50,
   CUSTOM: 12,
+  TEST: 90,
 };
+
+const FORMAT_ORDER: MatchFormat[] = ['T10', 'T20', 'ODI', 'CUSTOM', 'TEST'];
+
+const FORMAT_LABELS: Record<MatchFormat, string> = {
+  T10: 'T10',
+  T20: 'T20',
+  ODI: 'ODI',
+  CUSTOM: 'Custom',
+  TEST: 'Test Match',
+};
+
+const FORMAT_SHORT_LABELS: Record<MatchFormat, string> = {
+  T10: 'T10',
+  T20: 'T20',
+  ODI: 'ODI',
+  CUSTOM: 'Custom',
+  TEST: 'Test',
+};
+
+const FORMAT_PILL_TRANSLATE: Record<MatchFormat, string> = {
+  T10: 'translate-x-0',
+  T20: 'translate-x-full',
+  ODI: 'translate-x-[200%]',
+  CUSTOM: 'translate-x-[300%]',
+  TEST: 'translate-x-[400%]',
+};
+
+const NUMERIC_INPUT_NO_SPIN =
+  '[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
 
 export function NewMatchSetup({
   user,
@@ -61,6 +94,9 @@ export function NewMatchSetup({
 
   const [format, setFormat] = useState<MatchFormat>('T20');
   const [oversLimit, setOversLimit] = useState<number>(20);
+  const [testConfig, setTestConfig] = useState<TestMatchConfig>(() =>
+    createDefaultTestConfig(5, 90)
+  );
   const [teamAName, setTeamAName] = useState(initialTeams?.teamA || '');
   const [teamAShort, setTeamAShort] = useState('');
   const [teamBName, setTeamBName] = useState(initialTeams?.teamB || '');
@@ -98,7 +134,11 @@ export function NewMatchSetup({
 
   const handleFormatChange = (next: MatchFormat) => {
     setFormat(next);
-    setOversLimit(FORMAT_OVERS[next]);
+    if (next === 'TEST') {
+      setOversLimit(testConfig.oversPerDay);
+    } else {
+      setOversLimit(FORMAT_OVERS[next]);
+    }
     setFormError(null);
   };
 
@@ -157,6 +197,17 @@ export function NewMatchSetup({
     [bowlingTeamPlayers.bowlers]
   );
 
+  const validateTestConfig = (): string | null => {
+    if (format !== 'TEST') return null;
+    if (!Number.isFinite(testConfig.totalDays) || testConfig.totalDays < 1 || testConfig.totalDays > 10) {
+      return 'Match duration must be between 1 and 10 days.';
+    }
+    if (!Number.isFinite(testConfig.oversPerDay) || testConfig.oversPerDay < 1 || testConfig.oversPerDay > 200) {
+      return 'Overs per day must be between 1 and 200.';
+    }
+    return null;
+  };
+
   const handleNextStep = () => {
     if (activeStep === 'teams') {
       if (!teamAName.trim() || !teamBName.trim()) {
@@ -167,10 +218,18 @@ export function NewMatchSetup({
       return;
     }
     if (activeStep === 'overs_venue') {
-      const parsedOvers = Number(oversLimit);
-      if (!Number.isFinite(parsedOvers) || parsedOvers < 1 || parsedOvers > 100) {
-        showError('Please enter an overs limit between 1 and 100.');
-        return;
+      if (format === 'TEST') {
+        const testErr = validateTestConfig();
+        if (testErr) {
+          showError(testErr);
+          return;
+        }
+      } else {
+        const parsedOvers = Number(oversLimit);
+        if (!Number.isFinite(parsedOvers) || parsedOvers < 1 || parsedOvers > 100) {
+          showError('Please enter an overs limit between 1 and 100.');
+          return;
+        }
       }
       goToStep('toss');
       return;
@@ -195,11 +254,20 @@ export function NewMatchSetup({
       return;
     }
 
-    const parsedOvers = Number(oversLimit);
-    if (!Number.isFinite(parsedOvers) || parsedOvers < 1 || parsedOvers > 100) {
-      goToStep('overs_venue');
-      showError('Please enter an overs limit between 1 and 100.');
-      return;
+    if (format === 'TEST') {
+      const testErr = validateTestConfig();
+      if (testErr) {
+        goToStep('overs_venue');
+        showError(testErr);
+        return;
+      }
+    } else {
+      const parsedOvers = Number(oversLimit);
+      if (!Number.isFinite(parsedOvers) || parsedOvers < 1 || parsedOvers > 100) {
+        goToStep('overs_venue');
+        showError('Please enter an overs limit between 1 and 100.');
+        return;
+      }
     }
 
     if (!opener1Name.trim() || !opener2Name.trim() || !openingBowlerName.trim()) {
@@ -215,12 +283,16 @@ export function NewMatchSetup({
       teamAShort.trim().toUpperCase() || deriveShortCode(resolvedTeamA) || 'TMA';
     const resolvedShortB =
       teamBShort.trim().toUpperCase() || deriveShortCode(resolvedTeamB) || 'TMB';
+    const finalOversLimit =
+      format === 'TEST'
+        ? Math.max(1, Math.min(200, Math.round(testConfig.oversPerDay)))
+        : Math.max(1, Math.min(100, Math.round(Number(oversLimit))));
 
     onStartMatch({
       title: `${resolvedShortA} vs ${resolvedShortB}`,
       venue: venue.trim(),
       format,
-      oversLimit: Math.max(1, Math.min(100, Math.round(parsedOvers))),
+      oversLimit: finalOversLimit,
       teamAName: resolvedTeamA,
       teamAShort: resolvedShortA,
       teamBName: resolvedTeamB,
@@ -228,6 +300,7 @@ export function NewMatchSetup({
       tossWinner: tossTeam === 'A' ? resolvedTeamA : resolvedTeamB,
       tossDecision,
       visibility,
+      ...(format === 'TEST' ? { testConfig } : {}),
       opener1Name: opener1Name.trim() || 'Opener 1',
       opener2Name: opener2Name.trim() || 'Opener 2',
       openingBowlerName: openingBowlerName.trim() || 'Opening Bowler',
@@ -462,69 +535,118 @@ export function NewMatchSetup({
                         <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                           Match Format
                         </span>
-                        <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 dark:bg-slate-800/90 rounded-xl w-full sm:w-fit">
-                          {(['T10', 'T20', 'ODI', 'CUSTOM'] as MatchFormat[]).map((fmt) => {
-                            const isActive = format === fmt;
-                            return (
-                              <button
-                                key={fmt}
-                                type="button"
-                                onClick={() => handleFormatChange(fmt)}
-                                className={`relative min-h-[38px] px-3 sm:px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
-                                  isActive
-                                    ? 'text-[#0A1D3D] dark:text-white'
-                                    : 'text-slate-600 dark:text-slate-300 hover:text-[#0A1D3D] dark:hover:text-white'
-                                }`}
-                              >
-                                {isActive && (
-                                  <motion.span
-                                    layoutId="format-pill"
-                                    transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                                    className="absolute inset-0 bg-white dark:bg-[#070E20] rounded-lg shadow-sm"
-                                  />
-                                )}
-                                <span className="relative z-10">
-                                  {fmt === 'CUSTOM' ? 'Custom' : fmt}
-                                </span>
-                              </button>
-                            );
-                          })}
+                        <div className="p-1 bg-slate-100 dark:bg-slate-800/90 rounded-xl w-full sm:w-fit">
+                          <div className="relative grid grid-cols-5">
+                            <span
+                              aria-hidden="true"
+                              className={`pointer-events-none absolute inset-y-0 left-0 w-1/5 rounded-lg bg-white dark:bg-[#070E20] shadow-sm transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${FORMAT_PILL_TRANSLATE[format]}`}
+                            />
+                            {FORMAT_ORDER.map((fmt) => {
+                              const isActive = format === fmt;
+                              return (
+                                <button
+                                  key={fmt}
+                                  type="button"
+                                  aria-pressed={isActive}
+                                  onClick={() => handleFormatChange(fmt)}
+                                  className={`relative z-10 min-h-[38px] px-1.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                                    isActive
+                                      ? 'text-[#0A1D3D] dark:text-white'
+                                      : 'text-slate-600 dark:text-slate-300 hover:text-[#0A1D3D] dark:hover:text-white'
+                                  }`}
+                                >
+                                  <span className="sm:hidden">{FORMAT_SHORT_LABELS[fmt]}</span>
+                                  <span className="hidden sm:inline">{FORMAT_LABELS[fmt]}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          Overs per Innings
-                          <input
-                            type="number"
-                            min={1}
-                            max={100}
-                            value={oversLimit}
-                            onChange={(e) => {
-                              setOversLimit(Number(e.target.value));
-                              setFormError(null);
-                            }}
-                            className={`mt-1.5 w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-white dark:bg-[#070E20] text-slate-900 dark:text-white border rounded-xl focus:outline-none transition-colors ${
-                              formError &&
-                              (!Number.isFinite(Number(oversLimit)) ||
-                                Number(oversLimit) < 1 ||
-                                Number(oversLimit) > 100)
-                                ? 'border-red-500 focus:border-red-600 dark:border-red-500'
-                                : 'border-slate-300 dark:border-slate-700 focus:border-blue-800 dark:focus:border-blue-500'
+                      <div>
+                        <div
+                          className={`grid transition-[grid-template-columns,grid-template-rows,gap] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                            format === 'TEST'
+                              ? 'grid-cols-1 grid-rows-[0fr_auto] gap-y-0 sm:grid-cols-[0fr_1fr] sm:grid-rows-1 sm:gap-x-0'
+                              : 'grid-cols-1 grid-rows-[1fr_auto] gap-y-4 sm:grid-cols-[1fr_1fr] sm:grid-rows-1 sm:gap-x-4'
+                          }`}
+                        >
+                          <div
+                            aria-hidden={format === 'TEST'}
+                            className={`overflow-hidden min-h-0 min-w-0 transition-opacity duration-200 ${
+                              format === 'TEST' ? 'opacity-0 pointer-events-none' : 'opacity-100'
                             }`}
-                          />
-                        </label>
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          Venue (Optional)
-                          <input
-                            type="text"
-                            maxLength={120}
-                            value={venue}
-                            onChange={(e) => setVenue(e.target.value)}
-                            className="mt-1.5 w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
-                            placeholder="e.g. Central Pavilion Ground"
-                          />
-                        </label>
+                          >
+                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 sm:whitespace-nowrap">
+                              Overs per Innings
+                              <input
+                                type="number"
+                                inputMode="numeric"
+                                min={1}
+                                max={100}
+                                tabIndex={format === 'TEST' ? -1 : 0}
+                                disabled={format !== 'CUSTOM'}
+                                value={oversLimit}
+                                onChange={(e) => {
+                                  if (format !== 'CUSTOM') return;
+                                  setOversLimit(Number(e.target.value));
+                                  setFormError(null);
+                                }}
+                                className={`mt-1.5 w-full px-3.5 py-2.5 text-sm font-mono tabular-nums border rounded-xl focus:outline-none transition-colors ${NUMERIC_INPUT_NO_SPIN} ${
+                                  format !== 'CUSTOM'
+                                    ? 'bg-slate-100 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700/80 cursor-not-allowed'
+                                    : formError &&
+                                        (!Number.isFinite(Number(oversLimit)) ||
+                                          Number(oversLimit) < 1 ||
+                                          Number(oversLimit) > 100)
+                                      ? 'bg-white dark:bg-[#070E20] text-slate-900 dark:text-white border-red-500 focus:border-red-600 dark:border-red-500'
+                                      : 'bg-white dark:bg-[#070E20] text-slate-900 dark:text-white border-slate-300 dark:border-slate-700 focus:border-blue-800 dark:focus:border-blue-500'
+                                }`}
+                              />
+                              {format !== 'CUSTOM' && format !== 'TEST' && (
+                                <span className="mt-1 block text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                                  Fixed for {format}. Select Custom to edit overs.
+                                </span>
+                              )}
+                            </label>
+                          </div>
+                          <label className="block min-w-0 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                            Venue (Optional)
+                            <input
+                              type="text"
+                              maxLength={120}
+                              value={venue}
+                              onChange={(e) => setVenue(e.target.value)}
+                              className="mt-1.5 w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#070E20] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:border-blue-800 dark:focus:border-blue-500"
+                              placeholder="e.g. Central Pavilion Ground"
+                            />
+                          </label>
+                        </div>
+
+                        <AnimatePresence initial={false}>
+                          {format === 'TEST' && (
+                            <motion.div
+                              key="test-match-config-panel"
+                              initial={{ opacity: 0, height: 0 }}
+                              animate={{ opacity: 1, height: 'auto' }}
+                              exit={{ opacity: 0, height: 0 }}
+                              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                              className="overflow-hidden"
+                            >
+                              <div className="pt-4">
+                                <TestMatchSetupSection
+                                  config={testConfig}
+                                  onChange={(next) => {
+                                    setTestConfig(next);
+                                    setOversLimit(next.oversPerDay);
+                                    setFormError(null);
+                                  }}
+                                />
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
                       </div>
 
                       {/* Match Visibility (Default Public) */}

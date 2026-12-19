@@ -14,14 +14,77 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { CricketMatch, InningsData, MatchVisibility, Rivalry } from '../types/cricket';
-import { deriveShortCode, normalizeCompletedResultText } from '../utils/scoringEngine';
+import {
+  CricketMatch,
+  DayProgress,
+  InningsData,
+  InningsNumber,
+  MatchFormat,
+  MatchOutcome,
+  MatchVisibility,
+  Rivalry,
+  SessionConfig,
+  SessionProgress,
+  TestMatchConfig,
+} from '../types/cricket';
+import {
+  createDefaultTestConfig,
+  deriveShortCode,
+  isTestMatch,
+  normalizeCompletedResultText,
+  recomputeDayHistory,
+} from '../utils/scoringEngine';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
 function safeInt(val: unknown, min: number, max: number): number {
   const num = Number(val);
   if (!Number.isFinite(num)) return min;
   return Math.max(min, Math.min(max, Math.round(num)));
+}
+
+const VALID_FORMATS = new Set<string>(['T10', 'T20', 'ODI', 'CUSTOM', 'TEST']);
+
+function resolveMatchFormat(rawFormat: unknown, data?: Record<string, unknown>): MatchFormat {
+  if (
+    data &&
+    isTestMatch({
+      format: typeof rawFormat === 'string' ? (rawFormat as MatchFormat) : undefined,
+      oversLimit: data.oversLimit != null ? Number(data.oversLimit) : undefined,
+      testConfig: data.testConfig != null ? (data.testConfig as TestMatchConfig) : undefined,
+      innings1: data.innings1 != null ? (data.innings1 as InningsData) : undefined,
+      innings2: data.innings2 != null ? (data.innings2 as InningsData) : undefined,
+      innings3: data.innings3 != null ? (data.innings3 as InningsData) : undefined,
+      innings4: data.innings4 != null ? (data.innings4 as InningsData) : undefined,
+      currentDay: data.currentDay != null ? Number(data.currentDay) : undefined,
+      dayHistory: Array.isArray(data.dayHistory) ? (data.dayHistory as DayProgress[]) : undefined,
+      isDayCompleted: Boolean(data.isDayCompleted),
+      isFollowOnEnforced: Boolean(data.isFollowOnEnforced),
+      followOnPending: Boolean(data.followOnPending),
+      currentInnings:
+        data.currentInnings != null ? (Number(data.currentInnings) as InningsNumber) : undefined,
+    })
+  ) {
+    return 'TEST';
+  }
+  const normalized = String(rawFormat ?? '').trim().toUpperCase();
+  if (normalized === 'TEST MATCH') return 'TEST';
+  if (VALID_FORMATS.has(normalized)) return normalized as MatchFormat;
+  return 'T20';
+}
+const VALID_OUTCOMES = new Set<string>([
+  'win_runs',
+  'win_wickets',
+  'win_innings',
+  'draw',
+  'tie',
+  'no_result',
+  'abandoned',
+]);
+
+function normalizeInningsNumber(val: unknown): InningsNumber {
+  const n = Number(val);
+  if (n === 2 || n === 3 || n === 4) return n;
+  return 1;
 }
 
 const REQUIRED_MATCH_KEYS = [
@@ -45,7 +108,27 @@ const REQUIRED_MATCH_KEYS = [
   'updatedAt',
 ] as const;
 
-const ALLOWED_MATCH_KEYS = new Set<string>([...REQUIRED_MATCH_KEYS, 'isShared', 'visibility']);
+const ALLOWED_MATCH_KEYS = new Set<string>([
+  ...REQUIRED_MATCH_KEYS,
+  'isShared',
+  'visibility',
+  'teamAPlayerCount',
+  'teamBPlayerCount',
+  'teamAMaxWickets',
+  'teamBMaxWickets',
+  'matchOutcome',
+  'innings3',
+  'innings4',
+  'testConfig',
+  'currentDay',
+  'currentSessionIndex',
+  'dayBallsBowled',
+  'sessionBallsBowled',
+  'isDayCompleted',
+  'isFollowOnEnforced',
+  'followOnPending',
+  'dayHistory',
+]);
 
 const REQUIRED_INNINGS_KEYS = [
   'battingTeam',
@@ -64,7 +147,13 @@ const REQUIRED_INNINGS_KEYS = [
   'isCompleted',
 ] as const;
 
-const ALLOWED_INNINGS_KEYS = new Set<string>(REQUIRED_INNINGS_KEYS);
+const ALLOWED_INNINGS_KEYS = new Set<string>([
+  ...REQUIRED_INNINGS_KEYS,
+  'inningsNumber',
+  'isDeclared',
+  'isFollowOn',
+  'targetScore',
+]);
 
 function hasLegacyInningsDrift(inn: unknown): boolean {
   if (!inn || typeof inn !== 'object' || Array.isArray(inn)) return true;
@@ -79,7 +168,7 @@ function hasLegacyInningsDrift(inn: unknown): boolean {
   if (!ex || typeof ex !== 'object' || Array.isArray(ex)) return true;
   for (const ek of ['wides', 'noBalls', 'byes', 'legByes']) {
     const val = ex[ek];
-    if (typeof val !== 'number' || !Number.isInteger(val) || val < 0 || val > 500) {
+    if (typeof val !== 'number' || !Number.isInteger(val) || val < 0 || val > 1000) {
       return true;
     }
   }
@@ -98,11 +187,11 @@ function hasLegacyInningsDrift(inn: unknown): boolean {
     typeof obj.wickets !== 'number' ||
     !Number.isInteger(obj.wickets) ||
     obj.wickets < 0 ||
-    obj.wickets > 10 ||
+    obj.wickets > 24 ||
     typeof obj.legalBalls !== 'number' ||
     !Number.isInteger(obj.legalBalls) ||
     obj.legalBalls < 0 ||
-    obj.legalBalls > 600 ||
+    obj.legalBalls > 6000 ||
     typeof obj.strikerId !== 'string' ||
     obj.strikerId.length > 64 ||
     typeof obj.nonStrikerId !== 'string' ||
@@ -120,8 +209,8 @@ function hasLegacyInningsDrift(inn: unknown): boolean {
   if (
     checkList(obj.batters, 25) ||
     checkList(obj.bowlers, 25) ||
-    checkList(obj.fallOfWickets, 15) ||
-    checkList(obj.balls, 1000)
+    checkList(obj.fallOfWickets, 24) ||
+    checkList(obj.balls, 3000)
   ) {
     return true;
   }
@@ -160,20 +249,22 @@ function hasLegacySchemaDrift(d: Record<string, unknown>): boolean {
   if (typeof d.teamBShort !== 'string' || d.teamBShort.length < 1 || d.teamBShort.length > 10) return true;
   if (typeof d.tossWinner !== 'string' || d.tossWinner.length < 1 || d.tossWinner.length > 60) return true;
   if (typeof d.resultText !== 'string' || d.resultText.length > 200) return true;
-  if (!['T10', 'T20', 'ODI', 'CUSTOM'].includes(String(d.format))) return true;
+  if (!VALID_FORMATS.has(String(d.format))) return true;
   if (!['bat', 'bowl'].includes(String(d.tossDecision))) return true;
   if (!['in_progress', 'completed'].includes(String(d.status))) return true;
-  if (d.currentInnings !== 1 && d.currentInnings !== 2) return true;
+  if (![1, 2, 3, 4].includes(Number(d.currentInnings))) return true;
   if (
     typeof d.oversLimit !== 'number' ||
     !Number.isInteger(d.oversLimit) ||
     d.oversLimit < 1 ||
-    d.oversLimit > 100
+    d.oversLimit > 200
   ) {
     return true;
   }
   if (hasLegacyInningsDrift(d.innings1)) return true;
   if (d.innings2 !== null && hasLegacyInningsDrift(d.innings2)) return true;
+  if ('innings3' in d && d.innings3 !== null && hasLegacyInningsDrift(d.innings3)) return true;
+  if ('innings4' in d && d.innings4 !== null && hasLegacyInningsDrift(d.innings4)) return true;
   return false;
 }
 
@@ -182,19 +273,19 @@ function sanitizeInnings(inn: InningsData): Record<string, unknown> {
     battingTeam: (inn.battingTeam || 'Team A').trim().slice(0, 60) || 'Team A',
     bowlingTeam: (inn.bowlingTeam || 'Team B').trim().slice(0, 60) || 'Team B',
     runs: safeInt(inn.runs, 0, 5000),
-    wickets: safeInt(inn.wickets, 0, 10),
-    legalBalls: safeInt(inn.legalBalls, 0, 600),
+    wickets: safeInt(inn.wickets, 0, 24),
+    legalBalls: safeInt(inn.legalBalls, 0, 6000),
     extras: {
-      wides: safeInt(inn.extras?.wides, 0, 500),
-      noBalls: safeInt(inn.extras?.noBalls, 0, 500),
-      byes: safeInt(inn.extras?.byes, 0, 500),
-      legByes: safeInt(inn.extras?.legByes, 0, 500),
+      wides: safeInt(inn.extras?.wides, 0, 1000),
+      noBalls: safeInt(inn.extras?.noBalls, 0, 1000),
+      byes: safeInt(inn.extras?.byes, 0, 1000),
+      legByes: safeInt(inn.extras?.legByes, 0, 1000),
     },
     batters: (inn.batters || []).slice(0, 25).map((b, idx) => ({
       id: String(b.id || `bat_${idx}`).slice(0, 64),
       name: (b.name || 'Batter').trim().slice(0, 50) || 'Batter',
       runs: safeInt(b.runs, 0, 5000),
-      balls: safeInt(b.balls, 0, 1000),
+      balls: safeInt(b.balls, 0, 3000),
       fours: safeInt(b.fours, 0, 500),
       sixes: safeInt(b.sixes, 0, 500),
       isOut: Boolean(b.isOut),
@@ -204,22 +295,22 @@ function sanitizeInnings(inn: InningsData): Record<string, unknown> {
     bowlers: (inn.bowlers || []).slice(0, 25).map((b, idx) => ({
       id: String(b.id || `bowl_${idx}`).slice(0, 64),
       name: (b.name || 'Bowler').trim().slice(0, 50) || 'Bowler',
-      legalBalls: safeInt(b.legalBalls, 0, 600),
-      maidens: safeInt(b.maidens, 0, 100),
+      legalBalls: safeInt(b.legalBalls, 0, 3000),
+      maidens: safeInt(b.maidens, 0, 500),
       runs: safeInt(b.runs, 0, 5000),
-      wickets: safeInt(b.wickets, 0, 10),
-      noBalls: safeInt(b.noBalls, 0, 500),
-      wides: safeInt(b.wides, 0, 500),
+      wickets: safeInt(b.wickets, 0, 24),
+      noBalls: safeInt(b.noBalls, 0, 1000),
+      wides: safeInt(b.wides, 0, 1000),
     })),
-    fallOfWickets: (inn.fallOfWickets || []).slice(0, 15).map((f) => ({
-      wicketNumber: safeInt(f.wicketNumber, 1, 15),
+    fallOfWickets: (inn.fallOfWickets || []).slice(0, 24).map((f) => ({
+      wicketNumber: safeInt(f.wicketNumber, 1, 24),
       score: safeInt(f.score, 0, 5000),
       overDisplay: String(f.overDisplay || '0.0').slice(0, 16),
       batterName: (f.batterName || 'Batter').trim().slice(0, 50) || 'Batter',
     })),
-    balls: (inn.balls || []).slice(0, 1000).map((b, idx) => ({
+    balls: (inn.balls || []).slice(0, 3000).map((b, idx) => ({
       id: String(b.id || `ball_${idx}`).slice(0, 64),
-      overNumber: safeInt(b.overNumber, 0, 100),
+      overNumber: safeInt(b.overNumber, 0, 1000),
       ballInOver: safeInt(b.ballInOver, 0, 30),
       batsmanRuns: safeInt(b.batsmanRuns, 0, 20),
       extraType: ['none', 'wide', 'noball', 'bye', 'legbye'].includes(String(b.extraType))
@@ -234,6 +325,8 @@ function sanitizeInnings(inn: InningsData): Record<string, unknown> {
         ? { dismissedBatterId: String(b.dismissedBatterId).slice(0, 64) }
         : {}),
       ...(b.fielderName ? { fielderName: String(b.fielderName).slice(0, 40) } : {}),
+      ...(b.dayNumber !== undefined ? { dayNumber: safeInt(b.dayNumber, 1, 10) } : {}),
+      ...(b.sessionIndex !== undefined ? { sessionIndex: safeInt(b.sessionIndex, 0, 10) } : {}),
       strikerId: String(b.strikerId || '').slice(0, 64),
       nonStrikerId: String(b.nonStrikerId || '').slice(0, 64),
       bowlerId: String(b.bowlerId || '').slice(0, 64),
@@ -243,7 +336,64 @@ function sanitizeInnings(inn: InningsData): Record<string, unknown> {
     nonStrikerId: String(inn.nonStrikerId || '').slice(0, 64),
     bowlerId: String(inn.bowlerId || '').slice(0, 64),
     isCompleted: Boolean(inn.isCompleted),
+    ...(inn.inningsNumber ? { inningsNumber: normalizeInningsNumber(inn.inningsNumber) } : {}),
+    ...(inn.isDeclared !== undefined ? { isDeclared: Boolean(inn.isDeclared) } : {}),
+    ...(inn.isFollowOn !== undefined ? { isFollowOn: Boolean(inn.isFollowOn) } : {}),
+    ...(inn.targetScore !== undefined && inn.targetScore !== null
+      ? { targetScore: safeInt(inn.targetScore, 1, 10000) }
+      : {}),
   };
+}
+
+function sanitizeSessions(sessions: SessionConfig[] | undefined, oversPerDay: number): SessionConfig[] {
+  if (!Array.isArray(sessions) || sessions.length === 0) {
+    return createDefaultTestConfig(5, oversPerDay).sessions;
+  }
+  return sessions.slice(0, 8).map((s, idx) => ({
+    id: String(s.id || `session_${idx + 1}`).slice(0, 32),
+    name: (s.name || `Session ${idx + 1}`).trim().slice(0, 40) || `Session ${idx + 1}`,
+    overs: safeInt(s.overs, 1, 200),
+    ...(s.startTime ? { startTime: String(s.startTime).slice(0, 16) } : {}),
+    ...(s.endTime ? { endTime: String(s.endTime).slice(0, 16) } : {}),
+  }));
+}
+
+function sanitizeTestConfig(cfg: TestMatchConfig): Record<string, unknown> {
+  const totalDays = safeInt(cfg.totalDays, 1, 10);
+  const oversPerDay = safeInt(cfg.oversPerDay, 1, 200);
+  return {
+    totalDays,
+    oversPerDay,
+    sessions: sanitizeSessions(cfg.sessions, oversPerDay),
+    followOnEnabled: Boolean(cfg.followOnEnabled),
+    followOnThreshold: safeInt(cfg.followOnThreshold, 1, 2000),
+    declarationEnabled: Boolean(cfg.declarationEnabled),
+    maxInningsPerTeam: cfg.maxInningsPerTeam === 1 ? 1 : 2,
+    drawEnabled: Boolean(cfg.drawEnabled),
+    tieEnabled: Boolean(cfg.tieEnabled),
+    allowOversBeyondDaily: Boolean(cfg.allowOversBeyondDaily),
+  };
+}
+
+function sanitizeDayHistory(history: DayProgress[] | undefined): Record<string, unknown>[] {
+  if (!Array.isArray(history)) return [];
+  return history.slice(0, 10).map((d) => ({
+    dayNumber: safeInt(d.dayNumber, 1, 10),
+    legalBallsBowled: safeInt(d.legalBallsBowled, 0, 2000),
+    runsScored: safeInt(d.runsScored, 0, 5000),
+    wicketsFallen: safeInt(d.wicketsFallen, 0, 50),
+    isCompleted: Boolean(d.isCompleted),
+    ...(d.endedManually !== undefined ? { endedManually: Boolean(d.endedManually) } : {}),
+    sessions: (Array.isArray(d.sessions) ? d.sessions : []).slice(0, 8).map((s, idx) => ({
+      sessionIndex: safeInt(s.sessionIndex ?? idx, 0, 10),
+      name: String(s.name || `Session ${idx + 1}`).slice(0, 40),
+      scheduledOvers: safeInt(s.scheduledOvers, 0, 200),
+      legalBallsBowled: safeInt(s.legalBallsBowled, 0, 2000),
+      runsScored: safeInt(s.runsScored, 0, 5000),
+      wicketsFallen: safeInt(s.wicketsFallen, 0, 50),
+      isCompleted: Boolean(s.isCompleted),
+    })),
+  }));
 }
 
 export async function syncUserProfile(user: User): Promise<void> {
@@ -334,6 +484,8 @@ function logWriteDiagnostics(
     payloadKeys: Object.keys(payload),
     innings1: summarizeInn(match.innings1),
     innings2: summarizeInn(match.innings2),
+    innings3: summarizeInn(match.innings3 ?? null),
+    innings4: summarizeInn(match.innings4 ?? null),
   });
 }
 
@@ -369,17 +521,20 @@ export async function createMatchInFirestore(
   const teamBShort = (match.teamBShort || 'TMB').trim().slice(0, 10) || 'TMB';
   const title = (match.title || `${teamAShort} vs ${teamBShort}`).trim().slice(0, 120) || 'Match';
   const tossWinner = (match.tossWinner || teamAName).trim().slice(0, 60) || teamAName;
-  const format = ['T10', 'T20', 'ODI', 'CUSTOM'].includes(match.format) ? match.format : 'T20';
+  const format: MatchFormat = resolveMatchFormat(
+    match.format,
+    match as unknown as Record<string, unknown>
+  );
   const tossDecision = match.tossDecision === 'bowl' ? 'bowl' : 'bat';
   const status = match.status === 'completed' ? 'completed' : 'in_progress';
-  const currentInnings = match.currentInnings === 2 ? 2 : 1;
+  const currentInnings = normalizeInningsNumber(match.currentInnings);
 
-  const payload = {
+  const payload: Record<string, unknown> = {
     ownerId: uid,
     title,
     venue: String(match.venue || '').slice(0, 120),
     format,
-    oversLimit: safeInt(match.oversLimit, 1, 100),
+    oversLimit: safeInt(match.oversLimit, 1, 200),
     teamAName,
     teamAShort,
     teamBName,
@@ -396,6 +551,37 @@ export async function createMatchInFirestore(
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
+
+  if (match.teamAPlayerCount !== undefined) {
+    payload.teamAPlayerCount = safeInt(match.teamAPlayerCount, 2, 25);
+  }
+  if (match.teamBPlayerCount !== undefined) {
+    payload.teamBPlayerCount = safeInt(match.teamBPlayerCount, 2, 25);
+  }
+  if (match.teamAMaxWickets !== undefined) {
+    payload.teamAMaxWickets = safeInt(match.teamAMaxWickets, 1, 25);
+  }
+  if (match.teamBMaxWickets !== undefined) {
+    payload.teamBMaxWickets = safeInt(match.teamBMaxWickets, 1, 25);
+  }
+  if (match.matchOutcome && VALID_OUTCOMES.has(match.matchOutcome)) {
+    payload.matchOutcome = match.matchOutcome;
+  }
+
+  if (format === 'TEST') {
+    const testCfg = match.testConfig ?? createDefaultTestConfig(5, safeInt(match.oversLimit, 1, 200));
+    payload.innings3 = match.innings3 ? sanitizeInnings(match.innings3) : null;
+    payload.innings4 = match.innings4 ? sanitizeInnings(match.innings4) : null;
+    payload.testConfig = sanitizeTestConfig(testCfg);
+    payload.currentDay = safeInt(match.currentDay ?? 1, 1, 10);
+    payload.currentSessionIndex = safeInt(match.currentSessionIndex ?? 0, 0, 10);
+    payload.dayBallsBowled = safeInt(match.dayBallsBowled ?? 0, 0, 2000);
+    payload.sessionBallsBowled = safeInt(match.sessionBallsBowled ?? 0, 0, 2000);
+    payload.isDayCompleted = Boolean(match.isDayCompleted);
+    payload.isFollowOnEnforced = Boolean(match.isFollowOnEnforced);
+    payload.followOnPending = Boolean(match.followOnPending);
+    payload.dayHistory = sanitizeDayHistory(match.dayHistory);
+  }
 
   try {
     await setDoc(doc(db, 'matches', match.id), payload);
@@ -467,7 +653,7 @@ export async function updateMatchInFirestore(
   const teamBShort = (match.teamBShort || 'TMB').trim().slice(0, 10) || 'TMB';
   const title = (match.title || `${teamAShort} vs ${teamBShort}`).trim().slice(0, 120) || 'Match';
   const tossWinner = (match.tossWinner || teamAName).trim().slice(0, 60) || teamAName;
-  const currentInnings = match.currentInnings === 2 ? 2 : 1;
+  const currentInnings = normalizeInningsNumber(match.currentInnings);
 
   const payload: Record<string, unknown> = {
     currentInnings,
@@ -476,14 +662,48 @@ export async function updateMatchInFirestore(
     innings2: match.innings2 ? sanitizeInnings(match.innings2) : null,
     updatedAt: serverTimestamp(),
   };
+  if (match.matchOutcome && VALID_OUTCOMES.has(match.matchOutcome)) {
+    payload.matchOutcome = match.matchOutcome;
+  }
+  const isTest = isTestMatch(match);
+  if (isTest) {
+    payload.innings3 = match.innings3 ? sanitizeInnings(match.innings3) : null;
+    payload.innings4 = match.innings4 ? sanitizeInnings(match.innings4) : null;
+    payload.currentDay = safeInt(match.currentDay ?? 1, 1, 10);
+    payload.currentSessionIndex = safeInt(match.currentSessionIndex ?? 0, 0, 10);
+    payload.dayBallsBowled = safeInt(match.dayBallsBowled ?? 0, 0, 2000);
+    payload.sessionBallsBowled = safeInt(match.sessionBallsBowled ?? 0, 0, 2000);
+    payload.isDayCompleted = Boolean(match.isDayCompleted);
+    payload.isFollowOnEnforced = Boolean(match.isFollowOnEnforced);
+    payload.followOnPending = Boolean(match.followOnPending);
+    payload.dayHistory = sanitizeDayHistory(match.dayHistory);
+  }
   if (includeMetadata) {
     payload.title = title;
-    payload.oversLimit = safeInt(match.oversLimit, 1, 100);
+    payload.format = isTest ? 'TEST' : VALID_FORMATS.has(match.format) ? match.format : 'T20';
+    payload.oversLimit = safeInt(match.oversLimit, 1, 200);
     payload.teamAName = teamAName;
     payload.teamAShort = teamAShort;
     payload.teamBName = teamBName;
     payload.teamBShort = teamBShort;
     payload.tossWinner = tossWinner;
+    if (match.teamAPlayerCount !== undefined) {
+      payload.teamAPlayerCount = safeInt(match.teamAPlayerCount, 2, 25);
+    }
+    if (match.teamBPlayerCount !== undefined) {
+      payload.teamBPlayerCount = safeInt(match.teamBPlayerCount, 2, 25);
+    }
+    if (match.teamAMaxWickets !== undefined) {
+      payload.teamAMaxWickets = safeInt(match.teamAMaxWickets, 1, 25);
+    }
+    if (match.teamBMaxWickets !== undefined) {
+      payload.teamBMaxWickets = safeInt(match.teamBMaxWickets, 1, 25);
+    }
+    if (isTest) {
+      payload.testConfig = sanitizeTestConfig(
+        match.testConfig ?? createDefaultTestConfig(5, safeInt(match.oversLimit, 1, 200))
+      );
+    }
     if (match.visibility === 'public' || match.visibility === 'private') {
       payload.visibility = match.visibility;
     }
@@ -529,13 +749,13 @@ function normalizeInnings(raw: unknown): InningsData {
     battingTeam: String(inn.battingTeam || 'Team A'),
     bowlingTeam: String(inn.bowlingTeam || 'Team B'),
     runs: safeInt(inn.runs ?? 0, 0, 5000),
-    wickets: safeInt(inn.wickets ?? 0, 0, 10),
-    legalBalls: safeInt(inn.legalBalls ?? 0, 0, 600),
+    wickets: safeInt(inn.wickets ?? 0, 0, 24),
+    legalBalls: safeInt(inn.legalBalls ?? 0, 0, 6000),
     extras: {
-      wides: safeInt(ex.wides ?? 0, 0, 500),
-      noBalls: safeInt(ex.noBalls ?? 0, 0, 500),
-      byes: safeInt(ex.byes ?? 0, 0, 500),
-      legByes: safeInt(ex.legByes ?? 0, 0, 500),
+      wides: safeInt(ex.wides ?? 0, 0, 1000),
+      noBalls: safeInt(ex.noBalls ?? 0, 0, 1000),
+      byes: safeInt(ex.byes ?? 0, 0, 1000),
+      legByes: safeInt(ex.legByes ?? 0, 0, 1000),
     },
     batters: Array.isArray(inn.batters) ? inn.batters : [],
     bowlers: Array.isArray(inn.bowlers) ? inn.bowlers : [],
@@ -545,7 +765,62 @@ function normalizeInnings(raw: unknown): InningsData {
     nonStrikerId: String(inn.nonStrikerId || ''),
     bowlerId: String(inn.bowlerId || ''),
     isCompleted: Boolean(inn.isCompleted),
+    ...(inn.inningsNumber ? { inningsNumber: normalizeInningsNumber(inn.inningsNumber) } : {}),
+    ...(inn.isDeclared !== undefined ? { isDeclared: Boolean(inn.isDeclared) } : {}),
+    ...(inn.isFollowOn !== undefined ? { isFollowOn: Boolean(inn.isFollowOn) } : {}),
+    ...(inn.targetScore !== undefined && inn.targetScore !== null
+      ? { targetScore: safeInt(inn.targetScore, 1, 10000) }
+      : {}),
   };
+}
+
+function normalizeTestConfig(raw: unknown, fallbackOversPerDay: number): TestMatchConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return createDefaultTestConfig(5, fallbackOversPerDay);
+  }
+  const c = raw as Partial<TestMatchConfig>;
+  const totalDays = safeInt(c.totalDays ?? 5, 1, 10);
+  const oversPerDay = safeInt(c.oversPerDay ?? fallbackOversPerDay, 1, 200);
+  const fallback = createDefaultTestConfig(totalDays, oversPerDay);
+  return {
+    totalDays,
+    oversPerDay,
+    sessions: sanitizeSessions(c.sessions, oversPerDay),
+    followOnEnabled: c.followOnEnabled ?? fallback.followOnEnabled,
+    followOnThreshold: safeInt(c.followOnThreshold ?? fallback.followOnThreshold, 1, 2000),
+    declarationEnabled: c.declarationEnabled ?? fallback.declarationEnabled,
+    maxInningsPerTeam: c.maxInningsPerTeam === 1 ? 1 : 2,
+    drawEnabled: c.drawEnabled ?? fallback.drawEnabled,
+    tieEnabled: c.tieEnabled ?? fallback.tieEnabled,
+    allowOversBeyondDaily: Boolean(c.allowOversBeyondDaily),
+  };
+}
+
+function normalizeDayHistory(raw: unknown): DayProgress[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((entry, idx) => {
+    const d = (entry && typeof entry === 'object' ? entry : {}) as Partial<DayProgress>;
+    const sessions: SessionProgress[] = Array.isArray(d.sessions)
+      ? d.sessions.map((s, sIdx) => ({
+          sessionIndex: safeInt(s.sessionIndex ?? sIdx, 0, 10),
+          name: String(s.name || `Session ${sIdx + 1}`),
+          scheduledOvers: safeInt(s.scheduledOvers ?? 0, 0, 200),
+          legalBallsBowled: safeInt(s.legalBallsBowled ?? 0, 0, 2000),
+          runsScored: safeInt(s.runsScored ?? 0, 0, 5000),
+          wicketsFallen: safeInt(s.wicketsFallen ?? 0, 0, 50),
+          isCompleted: Boolean(s.isCompleted),
+        }))
+      : [];
+    return {
+      dayNumber: safeInt(d.dayNumber ?? idx + 1, 1, 10),
+      legalBallsBowled: safeInt(d.legalBallsBowled ?? 0, 0, 2000),
+      runsScored: safeInt(d.runsScored ?? 0, 0, 5000),
+      wicketsFallen: safeInt(d.wicketsFallen ?? 0, 0, 50),
+      isCompleted: Boolean(d.isCompleted),
+      ...(d.endedManually !== undefined ? { endedManually: Boolean(d.endedManually) } : {}),
+      sessions,
+    };
+  });
 }
 
 function mapDocToMatch(
@@ -554,24 +829,46 @@ function mapDocToMatch(
   fallbackOwnerId = ''
 ): CricketMatch {
   const status: CricketMatch['status'] = d.status === 'completed' ? 'completed' : 'in_progress';
+  const format: MatchFormat = resolveMatchFormat(d.format, d);
+  const oversLimit = safeInt(d.oversLimit ?? 20, 1, 200);
   const innings1 = normalizeInnings(d.innings1);
   const innings2 = d.innings2 ? normalizeInnings(d.innings2) : null;
-  return {
+  const innings3 = d.innings3 ? normalizeInnings(d.innings3) : null;
+  const innings4 = d.innings4 ? normalizeInnings(d.innings4) : null;
+  const matchOutcome =
+    d.matchOutcome && VALID_OUTCOMES.has(String(d.matchOutcome))
+      ? (d.matchOutcome as MatchOutcome)
+      : undefined;
+
+  const base: CricketMatch = {
     id: docId,
     ownerId: String(d.ownerId || fallbackOwnerId),
     title: String(d.title || 'Match'),
     venue: String(d.venue || ''),
-    format: (d.format as CricketMatch['format']) || 'T20',
-    oversLimit: safeInt(d.oversLimit ?? 20, 1, 100),
+    format,
+    oversLimit,
     teamAName: String(d.teamAName || 'Team A'),
     teamAShort: String(d.teamAShort || 'TMA'),
     teamBName: String(d.teamBName || 'Team B'),
     teamBShort: String(d.teamBShort || 'TMB'),
+    ...(typeof d.teamAPlayerCount === 'number'
+      ? { teamAPlayerCount: safeInt(d.teamAPlayerCount, 2, 25) }
+      : {}),
+    ...(typeof d.teamBPlayerCount === 'number'
+      ? { teamBPlayerCount: safeInt(d.teamBPlayerCount, 2, 25) }
+      : {}),
+    ...(typeof d.teamAMaxWickets === 'number'
+      ? { teamAMaxWickets: safeInt(d.teamAMaxWickets, 1, 25) }
+      : {}),
+    ...(typeof d.teamBMaxWickets === 'number'
+      ? { teamBMaxWickets: safeInt(d.teamBMaxWickets, 1, 25) }
+      : {}),
     tossWinner: String(d.tossWinner || 'Team A'),
     tossDecision: d.tossDecision === 'bowl' ? 'bowl' : 'bat',
     status,
-    currentInnings: d.currentInnings === 2 ? 2 : 1,
-    resultText: normalizeCompletedResultText(status, innings2, String(d.resultText || '')),
+    currentInnings: normalizeInningsNumber(d.currentInnings),
+    resultText: normalizeCompletedResultText(status, innings2, String(d.resultText || ''), format),
+    ...(matchOutcome ? { matchOutcome } : {}),
     innings1,
     innings2,
     isShared: Boolean(d.isShared),
@@ -579,6 +876,31 @@ function mapDocToMatch(
     createdAtMs: timestampToMs(d.createdAt),
     updatedAtMs: timestampToMs(d.updatedAt),
   };
+
+  if (format === 'TEST') {
+    base.innings3 = innings3;
+    base.innings4 = innings4;
+    base.testConfig = normalizeTestConfig(d.testConfig, oversLimit);
+    base.currentDay = safeInt(d.currentDay ?? 1, 1, 10);
+    base.currentSessionIndex = safeInt(d.currentSessionIndex ?? 0, 0, 10);
+    const hasSavedDayBalls = d.dayBallsBowled !== undefined && d.dayBallsBowled !== null;
+    const hasSavedDayHistory = Array.isArray(d.dayHistory) && d.dayHistory.length > 0;
+    base.dayHistory = hasSavedDayHistory ? normalizeDayHistory(d.dayHistory) : recomputeDayHistory(base);
+    if (hasSavedDayBalls) {
+      base.dayBallsBowled = safeInt(d.dayBallsBowled, 0, 2000);
+      base.sessionBallsBowled = safeInt(d.sessionBallsBowled ?? 0, 0, 2000);
+    } else {
+      const curDayEntry = base.dayHistory.find((entry) => entry.dayNumber === (base.currentDay ?? 1));
+      base.dayBallsBowled = curDayEntry ? curDayEntry.legalBallsBowled : 0;
+      const curSession = curDayEntry?.sessions[base.currentSessionIndex ?? 0];
+      base.sessionBallsBowled = curSession ? curSession.legalBallsBowled : 0;
+    }
+    base.isDayCompleted = Boolean(d.isDayCompleted);
+    base.isFollowOnEnforced = Boolean(d.isFollowOnEnforced);
+    base.followOnPending = Boolean(d.followOnPending);
+  }
+
+  return base;
 }
 
 export function subscribeToUserMatches(

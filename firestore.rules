@@ -38,6 +38,22 @@ service cloud.firestore {
       allow list, delete: if false;
     }
 
+    function isValidFormat(data) {
+      return !('format' in data) || data.format in ['T10', 'T20', 'ODI', 'CUSTOM', 'TEST'];
+    }
+
+    function isValidOutcome(data) {
+      return !('matchOutcome' in data)
+        || data.matchOutcome in ['win_runs', 'win_wickets', 'win_innings', 'draw', 'tie', 'no_result', 'abandoned'];
+    }
+
+    function isValidTeamCounts(data) {
+      return (!('teamAPlayerCount' in data) || (data.teamAPlayerCount is int && data.teamAPlayerCount >= 2 && data.teamAPlayerCount <= 25))
+        && (!('teamBPlayerCount' in data) || (data.teamBPlayerCount is int && data.teamBPlayerCount >= 2 && data.teamBPlayerCount <= 25))
+        && (!('teamAMaxWickets' in data) || (data.teamAMaxWickets is int && data.teamAMaxWickets >= 1 && data.teamAMaxWickets <= 25))
+        && (!('teamBMaxWickets' in data) || (data.teamBMaxWickets is int && data.teamBMaxWickets >= 1 && data.teamBMaxWickets <= 25));
+    }
+
     match /matches/{matchId} {
       allow get: if validId(matchId) && (
         (signedIn() && (resource == null || resource.data.ownerId == request.auth.uid))
@@ -56,6 +72,14 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time
         && request.resource.data.title is string
         && request.resource.data.title.size() <= 120
+        && request.resource.data.status in ['in_progress', 'completed']
+        && request.resource.data.currentInnings in [1, 2, 3, 4]
+        && request.resource.data.oversLimit is int
+        && request.resource.data.oversLimit >= 1
+        && request.resource.data.oversLimit <= 200
+        && isValidFormat(request.resource.data)
+        && isValidOutcome(request.resource.data)
+        && isValidTeamCounts(request.resource.data)
         && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool)
         && isValidVisibility(request.resource.data);
 
@@ -76,6 +100,14 @@ service cloud.firestore {
             resource.data.ownerId == request.auth.uid
             && resource.data.status != 'completed'
             && request.resource.data.updatedAt == request.time
+            && request.resource.data.status in ['in_progress', 'completed']
+            && request.resource.data.currentInnings in [1, 2, 3, 4]
+            && request.resource.data.oversLimit is int
+            && request.resource.data.oversLimit >= 1
+            && request.resource.data.oversLimit <= 200
+            && isValidFormat(request.resource.data)
+            && isValidOutcome(request.resource.data)
+            && isValidTeamCounts(request.resource.data)
             && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool)
           )
           // Tier 1C: Match Owner toggling visibility/sharing on completed match with server timestamp
@@ -97,11 +129,23 @@ service cloud.firestore {
               'resultText',
               'innings1',
               'innings2',
+              'innings3',
+              'innings4',
               'status',
+              'matchOutcome',
+              'currentDay',
+              'currentSessionIndex',
+              'dayBallsBowled',
+              'sessionBallsBowled',
+              'isDayCompleted',
+              'isFollowOnEnforced',
+              'followOnPending',
+              'dayHistory',
               'updatedAt'
             ])
             && request.resource.data.status in ['in_progress', 'completed']
-            && request.resource.data.currentInnings in [1, 2]
+            && request.resource.data.currentInnings in [1, 2, 3, 4]
+            && isValidOutcome(request.resource.data)
             && request.resource.data.resultText is string
             && request.resource.data.resultText.size() <= 200
           )

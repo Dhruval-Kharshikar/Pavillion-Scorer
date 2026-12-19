@@ -1,7 +1,15 @@
 import { useState } from 'react';
 import { Globe, Lock, Share2, Trash2 } from 'lucide-react';
 import { CricketMatch, MatchVisibility } from '../types/cricket';
-import { deriveShortCode, formatOvers, formatScore } from '../utils/scoringEngine';
+import {
+  deriveShortCode,
+  formatInningsScore,
+  formatOvers,
+  getFormatDisplayLabel,
+  getTeamInningsList,
+  getTeamTotalRuns,
+  isTestMatch,
+} from '../utils/scoringEngine';
 
 export function getMatchTeamShortCode(match: CricketMatch, teamName: string): string {
   if (teamName === match.teamAName && match.teamAShort.trim()) {
@@ -17,21 +25,50 @@ export function getTeamOutcome(match: CricketMatch): {
   inn1Faded: boolean;
   inn2Faded: boolean;
 } {
+  const team1Name = match.innings1.battingTeam;
+  const team2Name = match.innings1.bowlingTeam;
+  const team2Innings = getTeamInningsList(match, team2Name);
+
   if (match.status !== 'completed') {
-    const inn1Done = Boolean(match.innings1?.isCompleted || match.innings2);
-    const inn2NotStartedOrDone = Boolean(!match.innings2 || match.innings2.isCompleted);
+    const team1Latest = getTeamInningsList(match, team1Name).at(-1);
+    const team2Latest = team2Innings.at(-1);
+    const team1Batting = match.innings1 && !team1Latest?.isCompleted && (
+      match.currentInnings === 1 ||
+      (match.innings3?.battingTeam === team1Name && match.currentInnings === 3) ||
+      (match.innings4?.battingTeam === team1Name && match.currentInnings === 4)
+    );
+    const team2Batting = Boolean(
+      team2Latest && !team2Latest.isCompleted && (
+        (match.innings2?.battingTeam === team2Name && match.currentInnings === 2) ||
+        (match.innings3?.battingTeam === team2Name && match.currentInnings === 3) ||
+        (match.innings4?.battingTeam === team2Name && match.currentInnings === 4)
+      )
+    );
     return {
-      inn1Faded: inn1Done,
-      inn2Faded: inn2NotStartedOrDone,
+      inn1Faded: !team1Batting && Boolean(team1Latest?.isCompleted || match.innings2),
+      inn2Faded: !team2Batting,
     };
   }
-  if (!match.innings2) {
+
+  if (
+    match.matchOutcome === 'draw' ||
+    match.matchOutcome === 'tie' ||
+    match.matchOutcome === 'no_result' ||
+    match.matchOutcome === 'abandoned'
+  ) {
+    return { inn1Faded: false, inn2Faded: false };
+  }
+
+  if (team2Innings.length === 0) {
     return { inn1Faded: false, inn2Faded: true };
   }
-  if (match.innings1.runs > match.innings2.runs) {
+
+  const total1 = getTeamTotalRuns(match, team1Name);
+  const total2 = getTeamTotalRuns(match, team2Name);
+  if (total1 > total2) {
     return { inn1Faded: false, inn2Faded: true };
   }
-  if (match.innings2.runs > match.innings1.runs) {
+  if (total2 > total1) {
     return { inn1Faded: true, inn2Faded: false };
   }
   return { inn1Faded: false, inn2Faded: false };
@@ -65,18 +102,25 @@ export function MatchCardList({
   return (
     <div className="bg-white dark:bg-[#0A1735] border border-blue-200/80 dark:border-blue-900/50 rounded-2xl divide-y divide-blue-50 dark:divide-blue-950/70 overflow-hidden shadow-xs">
       {matches.map((m) => {
+        const isTest = isTestMatch(m);
         const dateStr = new Date(m.createdAtMs || m.updatedAtMs).toLocaleDateString(
           undefined,
           { month: 'short', day: 'numeric', year: 'numeric' }
         );
-        const inn1Short = getMatchTeamShortCode(m, m.innings1.battingTeam);
-        const inn2TeamName = m.innings2
-          ? m.innings2.battingTeam
-          : m.innings1.bowlingTeam;
-        const inn2Short = getMatchTeamShortCode(m, inn2TeamName);
+        const team1Name = m.innings1.battingTeam;
+        const team2Name = m.innings1.bowlingTeam;
+        const inn1Short = getMatchTeamShortCode(m, team1Name);
+        const inn2Short = getMatchTeamShortCode(m, team2Name);
+        const team1Innings = getTeamInningsList(m, team1Name);
+        const team2Innings = getTeamInningsList(m, team2Name);
+        const team1ScoreText = team1Innings.map((i) => formatInningsScore(m, i)).join(' & ');
+        const team2ScoreText = team2Innings.map((i) => formatInningsScore(m, i)).join(' & ');
+        const team1Last = team1Innings.at(-1);
+        const team2Last = team2Innings.at(-1);
         const { inn1Faded, inn2Faded } = getTeamOutcome(m);
         const isCurrentActive = Boolean(activeMatchId && activeMatchId === m.id);
         const defaultTab = m.status === 'in_progress' ? 'live' : 'scorecard';
+        const formatLabel = getFormatDisplayLabel(isTest ? 'TEST' : m.format);
 
         return (
           <div
@@ -98,15 +142,21 @@ export function MatchCardList({
                 <span className="shrink-0">{dateStr}</span>
                 <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
                 <span className="font-medium text-slate-700 dark:text-slate-300 min-w-0 truncate">
-                  {m.venue?.trim() ? m.venue.trim() : m.format === 'CUSTOM' ? 'Custom' : m.format}
+                  {m.venue?.trim() ? m.venue.trim() : formatLabel}
                 </span>
                 <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
-                <span className="shrink-0">{m.oversLimit} Ov</span>
+                <span className="shrink-0">
+                  {isTest
+                    ? m.status === 'completed'
+                      ? `${m.testConfig?.totalDays ?? 5}D Test · ${m.testConfig?.oversPerDay ?? m.oversLimit} Ov/d`
+                      : `Day ${m.currentDay ?? 1}${m.isDayCompleted ? ' · Stumps' : ''}`
+                    : `${m.oversLimit} Ov`}
+                </span>
                 {m.status === 'in_progress' && (
                   <>
                     <span aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500">|</span>
                     <span className="inline-flex items-center px-2 py-0.5 text-[10px] sm:text-[11px] font-bold rounded-md shrink-0 whitespace-nowrap bg-emerald-500 text-white shadow-[0_0_10px_rgba(16,185,129,0.5)] border border-emerald-300">
-                      Live
+                      {isTest && m.isDayCompleted ? 'Stumps' : 'Live'}
                     </span>
                   </>
                 )}
@@ -204,30 +254,32 @@ export function MatchCardList({
                   >
                     <span
                       className="font-display text-[15px] sm:text-lg tracking-tight truncate"
-                      title={m.innings1.battingTeam}
+                      title={team1Name}
                     >
                       {inn1Short}
                     </span>
                     <div className="flex items-baseline gap-1.5 sm:gap-2 font-mono tabular-nums shrink-0">
                       <span className="text-[15px] sm:text-lg">
-                        {formatScore(m.innings1.runs, m.innings1.wickets)}
+                        {team1ScoreText}
                       </span>
-                      <span
-                        className={`text-[11px] sm:text-xs ${
-                          inn1Faded
-                            ? 'text-slate-400 dark:text-slate-500'
-                            : 'text-slate-500 dark:text-slate-400 font-normal'
-                        }`}
-                      >
-                        {formatOvers(m.innings1.legalBalls)} overs
-                      </span>
+                      {team1Last && team1Innings.length === 1 && (
+                        <span
+                          className={`text-[11px] sm:text-xs ${
+                            inn1Faded
+                              ? 'text-slate-400 dark:text-slate-500'
+                              : 'text-slate-500 dark:text-slate-400 font-normal'
+                          }`}
+                        >
+                          {formatOvers(team1Last.legalBalls)} overs
+                        </span>
+                      )}
                     </div>
                   </div>
 
                   {/* Team 2 */}
                   <div
                     className={`flex items-baseline justify-between gap-3 sm:gap-5 ${
-                      !m.innings2
+                      team2Innings.length === 0
                         ? 'text-slate-400 dark:text-slate-500 font-medium'
                         : inn2Faded
                           ? 'text-slate-400 dark:text-slate-500 font-medium'
@@ -236,24 +288,26 @@ export function MatchCardList({
                   >
                     <span
                       className="font-display text-[15px] sm:text-lg tracking-tight truncate"
-                      title={inn2TeamName}
+                      title={team2Name}
                     >
                       {inn2Short}
                     </span>
-                    {m.innings2 ? (
+                    {team2Innings.length > 0 ? (
                       <div className="flex items-baseline gap-1.5 sm:gap-2 font-mono tabular-nums shrink-0">
                         <span className="text-[15px] sm:text-lg">
-                          {formatScore(m.innings2.runs, m.innings2.wickets)}
+                          {team2ScoreText}
                         </span>
-                        <span
-                          className={`text-[11px] sm:text-xs ${
-                            inn2Faded
-                              ? 'text-slate-400 dark:text-slate-500'
-                              : 'text-slate-500 dark:text-slate-400 font-normal'
-                          }`}
-                        >
-                          {formatOvers(m.innings2.legalBalls)} overs
-                        </span>
+                        {team2Last && team2Innings.length === 1 && (
+                          <span
+                            className={`text-[11px] sm:text-xs ${
+                              inn2Faded
+                                ? 'text-slate-400 dark:text-slate-500'
+                                : 'text-slate-500 dark:text-slate-400 font-normal'
+                            }`}
+                          >
+                            {formatOvers(team2Last.legalBalls)} overs
+                          </span>
+                        )}
                       </div>
                     ) : (
                       <span className="text-[11px] sm:text-xs font-normal text-slate-400 dark:text-slate-500">

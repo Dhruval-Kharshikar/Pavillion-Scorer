@@ -1,7 +1,14 @@
 import { CheckCircle2, ClipboardList } from 'lucide-react';
 import { motion } from 'motion/react';
 import { CricketMatch } from '../types/cricket';
-import { formatOvers, formatScore } from '../utils/scoringEngine';
+import {
+  formatInningsScore,
+  formatOvers,
+  getAllInningsList,
+  getFormatDisplayLabel,
+  getInningsLabel,
+  isTestMatch,
+} from '../utils/scoringEngine';
 import { getMatchTeamShortCode, getTeamOutcome } from './MatchCardList';
 
 interface MatchCompletedModalProps {
@@ -21,12 +28,12 @@ export function MatchCompletedModal({
 }: MatchCompletedModalProps) {
   if (!isOpen) return null;
 
-  const inn1Short = getMatchTeamShortCode(match, match.innings1.battingTeam);
-  const inn2TeamName = match.innings2
-    ? match.innings2.battingTeam
-    : match.innings1.bowlingTeam;
-  const inn2Short = getMatchTeamShortCode(match, inn2TeamName);
+  const testMode = isTestMatch(match);
+  const inningsList = getAllInningsList(match);
   const { inn1Faded, inn2Faded } = getTeamOutcome(match);
+  const headerMeta = testMode
+    ? `${getFormatDisplayLabel('TEST')} | ${match.testConfig?.totalDays ?? 5} Days`
+    : `${getFormatDisplayLabel(match.format)} | ${match.oversLimit} Overs`;
 
   return (
     <div
@@ -44,9 +51,7 @@ export function MatchCompletedModal({
         <div className="px-6 py-5 bg-gradient-to-r from-blue-800 via-blue-700 to-blue-900 border-b border-blue-500/40 text-white flex items-start gap-3">
           <CheckCircle2 className="w-6 h-6 text-white shrink-0 mt-0.5" />
           <div>
-            <p className="text-xs font-medium text-blue-100">
-              {match.format} | {match.oversLimit} Overs
-            </p>
+            <p className="text-xs font-medium text-blue-100">{headerMeta}</p>
             <h2 id="match-completed-title" className="font-display text-xl font-bold text-white">
               Match Completed
             </h2>
@@ -67,47 +72,53 @@ export function MatchCompletedModal({
 
           {/* Final Score Summary */}
           <div className="p-4 rounded-xl bg-blue-50/60 dark:bg-[#07132B] border border-blue-200/80 dark:border-blue-900/50 space-y-2">
-            <div
-              className={`flex items-baseline justify-between gap-4 ${
-                inn1Faded
-                  ? 'text-slate-400 dark:text-slate-500 font-medium'
-                  : 'text-[#0A1D3D] dark:text-white font-bold'
-              }`}
-            >
-              <span className="font-display text-sm sm:text-base">{inn1Short}</span>
-              <div className="flex items-baseline gap-2 font-mono tabular-nums">
-                <span className="text-sm sm:text-base">
-                  {formatScore(match.innings1.runs, match.innings1.wickets)}
-                </span>
-                <span className="text-xs font-normal opacity-80">
-                  {formatOvers(match.innings1.legalBalls)} overs
-                </span>
-              </div>
-            </div>
-
-            <div
-              className={`flex items-baseline justify-between gap-4 ${
-                !match.innings2 || inn2Faded
-                  ? 'text-slate-400 dark:text-slate-500 font-medium'
-                  : 'text-[#0A1D3D] dark:text-white font-bold'
-              }`}
-            >
-              <span className="font-display text-sm sm:text-base">{inn2Short}</span>
-              {match.innings2 ? (
-                <div className="flex items-baseline gap-2 font-mono tabular-nums">
-                  <span className="text-sm sm:text-base">
-                    {formatScore(match.innings2.runs, match.innings2.wickets)}
+            {inningsList.map(({ number, innings: inn }) => {
+              const short = getMatchTeamShortCode(match, inn.battingTeam);
+              const isInn1Side =
+                inn.battingTeam.trim().toLowerCase() ===
+                match.innings1.battingTeam.trim().toLowerCase();
+              const faded = !testMode
+                ? isInn1Side
+                  ? inn1Faded
+                  : inn2Faded
+                : false;
+              return (
+                <div
+                  key={number}
+                  className={`flex items-baseline justify-between gap-4 ${
+                    faded
+                      ? 'text-slate-400 dark:text-slate-500 font-medium'
+                      : 'text-[#0A1D3D] dark:text-white font-bold'
+                  }`}
+                >
+                  <span className="font-display text-sm sm:text-base">
+                    {short}
+                    {testMode ? (
+                      <span className="ml-1.5 text-[11px] font-sans font-normal opacity-75">
+                        {getInningsLabel(number)}
+                        {inn.isDeclared ? ' · d' : ''}
+                      </span>
+                    ) : null}
                   </span>
-                  <span className="text-xs font-normal opacity-80">
-                    {formatOvers(match.innings2.legalBalls)} overs
-                  </span>
+                  <div className="flex items-baseline gap-2 font-mono tabular-nums">
+                    <span className="text-sm sm:text-base">
+                      {formatInningsScore(match, inn)}
+                    </span>
+                    <span className="text-xs font-normal opacity-80">
+                      {formatOvers(inn.legalBalls)} ov
+                    </span>
+                  </div>
                 </div>
-              ) : (
-                <span className="text-xs font-normal text-slate-400 dark:text-slate-500">
-                  Did not bat
+              );
+            })}
+            {!testMode && !match.innings2 && (
+              <div className="flex items-baseline justify-between gap-4 text-slate-400 dark:text-slate-500 font-medium">
+                <span className="font-display text-sm sm:text-base">
+                  {getMatchTeamShortCode(match, match.innings1.bowlingTeam)}
                 </span>
-              )}
-            </div>
+                <span className="text-xs font-normal">Did not bat</span>
+              </div>
+            )}
           </div>
 
           {syncNotice && (

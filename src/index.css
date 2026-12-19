@@ -17,6 +17,7 @@
   .dark body {
     background-color: #060E20;
     color: #F1F5F9;
+    color-scheme: dark;
   }
 
   h1, h2, h3, .font-display {

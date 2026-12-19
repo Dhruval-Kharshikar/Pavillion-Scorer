@@ -43,7 +43,11 @@ import {
   togglePartnerInviteActive,
 } from '../services/partnershipService';
 import { CricketMatch, MatchFormat, PartnerInvite, Partnership, Rivalry } from '../types/cricket';
-import { getRivalryDisplayHeading } from '../utils/scoringEngine';
+import {
+  getAllInningsList,
+  getRivalryDisplayHeading,
+  getTeamTotalRuns,
+} from '../utils/scoringEngine';
 import { MatchCardList } from './MatchCardList';
 import { RivalryComparisonView } from './RivalryComparisonView';
 
@@ -298,27 +302,29 @@ export function PartnershipsView({
     let highB = 0;
 
     rivalryMatches.forEach((m) => {
-      if (m.status !== 'completed' || !m.innings2) return;
+      if (m.status !== 'completed') return;
 
-      const inn1Team = m.innings1.battingTeam.toLowerCase();
-      const inn2Team = m.innings2.battingTeam.toLowerCase();
-      const runsInn1 = m.innings1.runs;
-      const runsInn2 = m.innings2.runs;
+      const list = getAllInningsList(m);
+      list.forEach(({ innings }) => {
+        const team = innings.battingTeam.toLowerCase();
+        if (team === tA) highA = Math.max(highA, innings.runs);
+        if (team === tB) highB = Math.max(highB, innings.runs);
+      });
 
-      if (inn1Team === tA) highA = Math.max(highA, runsInn1);
-      if (inn1Team === tB) highB = Math.max(highB, runsInn1);
-      if (inn2Team === tA) highA = Math.max(highA, runsInn2);
-      if (inn2Team === tB) highB = Math.max(highB, runsInn2);
-
-      if (runsInn1 > runsInn2) {
-        if (inn1Team === tA) winsA++;
-        else if (inn1Team === tB) winsB++;
-      } else if (runsInn2 > runsInn1) {
-        if (inn2Team === tA) winsA++;
-        else if (inn2Team === tB) winsB++;
-      } else {
+      if (m.matchOutcome === 'draw' || m.matchOutcome === 'tie') {
         ties++;
+        return;
       }
+      if (m.matchOutcome === 'no_result' || m.matchOutcome === 'abandoned') {
+        return;
+      }
+      if (!m.innings2) return;
+
+      const totalA = getTeamTotalRuns(m, r.teamA);
+      const totalB = getTeamTotalRuns(m, r.teamB);
+      if (totalA > totalB) winsA++;
+      else if (totalB > totalA) winsB++;
+      else ties++;
     });
 
     return {
@@ -520,11 +526,11 @@ export function PartnershipsView({
   // Partner Detail Workspace (Dashboard / Live Matches / Match History / Rivalries)
   if (selectedPartner) {
     const totalRuns = partnerMatches.reduce(
-      (acc, m) => acc + (m.innings1?.runs || 0) + (m.innings2?.runs || 0),
+      (acc, m) => acc + getAllInningsList(m).reduce((s, e) => s + e.innings.runs, 0),
       0
     );
     const totalWickets = partnerMatches.reduce(
-      (acc, m) => acc + (m.innings1?.wickets || 0) + (m.innings2?.wickets || 0),
+      (acc, m) => acc + getAllInningsList(m).reduce((s, e) => s + e.innings.wickets, 0),
       0
     );
     const connectedDateStr = new Date(selectedPartner.connectedAtMs).toLocaleDateString(
@@ -995,6 +1001,7 @@ export function PartnershipsView({
                   <option value="T10">T10</option>
                   <option value="T20">T20</option>
                   <option value="ODI">ODI</option>
+                  <option value="TEST">Test Match</option>
                   <option value="CUSTOM">Custom</option>
                 </select>
               </div>
