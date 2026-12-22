@@ -50,13 +50,34 @@ function getAiClient(): GoogleGenAI {
   return cachedClient;
 }
 
-function sanitizeErrorSnippet(message: string): string {
+export function sanitizeErrorSnippet(message: string): string {
   return message
     .replace(/AIza[0-9A-Za-z\-_]{10,}/g, '[redacted]')
     .replace(/sk-[0-9A-Za-z\-_]{10,}/g, '[redacted]')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 140);
+}
+
+export function parseServerlessBody(rawBody: unknown): { ok: true; body: unknown } | { ok: false } {
+  if (typeof rawBody === 'string') {
+    if (!rawBody.trim()) return { ok: true, body: null };
+    try {
+      return { ok: true, body: JSON.parse(rawBody) };
+    } catch {
+      return { ok: false };
+    }
+  }
+  if (typeof Buffer !== 'undefined' && Buffer.isBuffer(rawBody)) {
+    const text = rawBody.toString('utf8').trim();
+    if (!text) return { ok: true, body: null };
+    try {
+      return { ok: true, body: JSON.parse(text) };
+    } catch {
+      return { ok: false };
+    }
+  }
+  return { ok: true, body: rawBody };
 }
 
 function parseJsonObjectFromModel(rawText: string): Record<string, unknown> {

@@ -1,4 +1,8 @@
-import { handleMvpRequest } from '../server/aiHandlers';
+import {
+  handleMvpRequest,
+  parseServerlessBody,
+  sanitizeErrorSnippet,
+} from './_aiHandlers.js';
 
 interface ServerlessReq {
   method?: string;
@@ -12,22 +16,26 @@ interface ServerlessRes {
 }
 
 export default async function handler(req: ServerlessReq, res: ServerlessRes): Promise<void> {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    res.status(405).json({ error: 'Method not allowed.' });
-    return;
-  }
+  try {
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      res.status(405).json({ error: 'Method not allowed.' });
+      return;
+    }
 
-  let parsedBody: unknown = req.body;
-  if (typeof parsedBody === 'string') {
-    try {
-      parsedBody = JSON.parse(parsedBody);
-    } catch {
+    const parsed = parseServerlessBody(req.body);
+    if (!parsed.ok) {
       res.status(400).json({ error: 'Invalid JSON request body.' });
       return;
     }
-  }
 
-  const result = await handleMvpRequest(parsedBody);
-  res.status(result.status).json(result.json);
+    const result = await handleMvpRequest(parsed.body);
+    res.status(result.status).json(result.json);
+  } catch (err) {
+    const snippet = sanitizeErrorSnippet(err instanceof Error ? err.message : String(err));
+    console.error('[/api/mvp] Unexpected handler error:', snippet);
+    res.status(500).json({
+      error: `MVP endpoint error (500${snippet ? `: ${snippet}` : ''}).`,
+    });
+  }
 }

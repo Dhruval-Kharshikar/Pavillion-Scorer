@@ -3,7 +3,11 @@ import express, { Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
-import { handleCommentaryRequest, handleMvpRequest } from './server/aiHandlers';
+import {
+  handleCommentaryRequest,
+  handleMvpRequest,
+  sanitizeErrorSnippet,
+} from './api/_aiHandlers.ts';
 
 const PORT = 3000;
 
@@ -13,13 +17,29 @@ async function startServer() {
   app.use(express.json({ limit: '64kb' }));
 
   app.post('/api/commentary', async (req: Request, res: Response) => {
-    const result = await handleCommentaryRequest(req.body);
-    res.status(result.status).json(result.json);
+    try {
+      const result = await handleCommentaryRequest(req.body);
+      res.status(result.status).json(result.json);
+    } catch (err) {
+      const snippet = sanitizeErrorSnippet(err instanceof Error ? err.message : String(err));
+      console.error('[/api/commentary] Unexpected handler error:', snippet);
+      res.status(500).json({
+        error: `Commentary endpoint error (500${snippet ? `: ${snippet}` : ''}).`,
+      });
+    }
   });
 
   app.post('/api/mvp', async (req: Request, res: Response) => {
-    const result = await handleMvpRequest(req.body);
-    res.status(result.status).json(result.json);
+    try {
+      const result = await handleMvpRequest(req.body);
+      res.status(result.status).json(result.json);
+    } catch (err) {
+      const snippet = sanitizeErrorSnippet(err instanceof Error ? err.message : String(err));
+      console.error('[/api/mvp] Unexpected handler error:', snippet);
+      res.status(500).json({
+        error: `MVP endpoint error (500${snippet ? `: ${snippet}` : ''}).`,
+      });
+    }
   });
 
   if (process.env.NODE_ENV !== 'production') {

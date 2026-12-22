@@ -384,14 +384,30 @@ export function AICommentaryPanel({
           }),
         });
 
-        const data = (await response.json().catch(() => ({}))) as {
-          text?: string;
-          error?: string;
-        };
+        const rawText = await response.text();
+        let data: { text?: string; error?: string } = {};
+        let isJson = false;
+        if (rawText) {
+          try {
+            const parsed = JSON.parse(rawText) as unknown;
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              data = parsed as typeof data;
+              isJson = true;
+            }
+          } catch {
+            isJson = false;
+          }
+        }
 
         if (!response.ok || !data.text) {
+          if (data.error) {
+            throw new Error(data.error);
+          }
+          const snippet = !isJson
+            ? rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
+            : '';
           throw new Error(
-            data.error || 'Unable to generate AI commentary right now. Tap Retry to try again.'
+            `AI commentary request failed (HTTP ${response.status}${snippet ? `: ${snippet}` : ''}).`
           );
         }
 

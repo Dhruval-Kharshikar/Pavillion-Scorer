@@ -108,17 +108,36 @@ export function MvpTab({ match, readOnly = false }: MvpTabProps) {
         body: JSON.stringify(payload),
       });
 
-      const data = (await response.json().catch(() => ({}))) as {
+      const rawText = await response.text();
+      let data: {
         mvpKey?: string;
         mvpName?: string;
         mvpReason?: string;
         ratings?: Array<{ key: string; aiRating: number; verdict: string }>;
         error?: string;
-      };
+      } = {};
+      let isJson = false;
+      if (rawText) {
+        try {
+          const parsed = JSON.parse(rawText) as unknown;
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            data = parsed as typeof data;
+            isJson = true;
+          }
+        } catch {
+          isJson = false;
+        }
+      }
 
       if (!response.ok || !Array.isArray(data.ratings)) {
+        if (data.error) {
+          throw new Error(data.error);
+        }
+        const snippet = !isJson
+          ? rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
+          : '';
         throw new Error(
-          data.error || 'Unable to generate AI MVP ratings right now. Tap Refresh AI to retry.'
+          `AI MVP request failed (HTTP ${response.status}${snippet ? `: ${snippet}` : ''}).`
         );
       }
 
