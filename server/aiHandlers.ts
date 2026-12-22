@@ -34,8 +34,12 @@ export const ALLOWED_LANGUAGES = new Set([
 let cachedClient: GoogleGenAI | null = null;
 let cachedApiKey = '';
 
+function getNormalizedApiKey(): string {
+  return (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
+}
+
 function getAiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY || '';
+  const apiKey = getNormalizedApiKey();
   if (!cachedClient || cachedApiKey !== apiKey) {
     cachedClient = new GoogleGenAI({
       apiKey,
@@ -44,6 +48,39 @@ function getAiClient(): GoogleGenAI {
     cachedApiKey = apiKey;
   }
   return cachedClient;
+}
+
+function sanitizeErrorSnippet(message: string): string {
+  return message
+    .replace(/AIza[0-9A-Za-z\-_]{10,}/g, '[redacted]')
+    .replace(/sk-[0-9A-Za-z\-_]{10,}/g, '[redacted]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 140);
+}
+
+function parseJsonObjectFromModel(rawText: string): Record<string, unknown> {
+  const stripped = rawText
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    const parsed = JSON.parse(stripped) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Fall through to first-object extraction
+  }
+  const start = stripped.indexOf('{');
+  const end = stripped.lastIndexOf('}');
+  if (start >= 0 && end > start) {
+    const parsed = JSON.parse(stripped.slice(start, end + 1)) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  }
+  throw new SyntaxError('Model did not return a valid JSON object.');
 }
 
 const COMMENTARY_SYSTEM_INSTRUCTION = `You are a playful, witty, friendly cricket commentator writing lively banter-style live commentary for Pavilion Scorer.
@@ -204,7 +241,7 @@ async function generateMvpRatings(
         throw new Error('Model returned an empty MVP analysis.');
       }
 
-      const parsed = JSON.parse(rawText) as Partial<MvpAiResponse>;
+      const parsed = parseJsonObjectFromModel(rawText) as Partial<MvpAiResponse>;
       const rawRatings = Array.isArray(parsed.ratings) ? parsed.ratings : [];
       const sanitizedRatings = rawRatings
         .filter(
@@ -224,10 +261,14 @@ async function generateMvpRatings(
               : '',
         }));
 
+      if (sanitizedRatings.length === 0) {
+        throw new SyntaxError('Model returned no valid player ratings.');
+      }
+
       const topKey =
         typeof parsed.mvpKey === 'string' && allowedKeys.has(parsed.mvpKey)
           ? parsed.mvpKey
-          : (sanitizedRatings.sort((a, b) => b.aiRating - a.aiRating)[0]?.key ?? '');
+          : (sanitizedRatings.slice().sort((a, b) => b.aiRating - a.aiRating)[0]?.key ?? '');
 
       return {
         mvpKey: topKey,
@@ -244,7 +285,8 @@ async function generateMvpRatings(
     } catch (err) {
       lastError = err;
       const { status } = extractErrorStatus(err);
-      if (attempt < maxAttempts && isRetryableStatus(status)) {
+      const isParseError = err instanceof SyntaxError;
+      if (attempt < maxAttempts && (isRetryableStatus(status) || isParseError)) {
         await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
         continue;
       }
@@ -256,7 +298,7 @@ async function generateMvpRatings(
 }
 
 export async function handleCommentaryRequest(rawBody: unknown): Promise<ApiHandlerResult> {
-  if (!process.env.GEMINI_API_KEY) {
+  if (!getNormalizedApiKey()) {
     return {
       status: 503,
       json: {
@@ -316,17 +358,23 @@ export async function handleCommentaryRequest(rawBody: unknown): Promise<ApiHand
       };
     }
     console.error('[/api/commentary] Gemini call failed:', message);
+    const snippet = sanitizeErrorSnippet(message);
     return {
       status: status >= 500 ? 502 : status,
       json: {
-        error: 'Unable to generate AI commentary right now. Tap Retry to try again.',
+        error:
+          status === 404
+            ? `AI model not found on this API key (${status}). Check your key and model access.`
+            : status === 503 || status === 504 || status === 502
+              ? 'AI commentary service is temporarily busy. Tap Retry to try again.'
+              : `Unable to generate AI commentary (${status}${snippet ? `: ${snippet}` : ''}).`,
       },
     };
   }
 }
 
 export async function handleMvpRequest(rawBody: unknown): Promise<ApiHandlerResult> {
-  if (!process.env.GEMINI_API_KEY) {
+  if (!getNormalizedApiKey()) {
     return {
       status: 503,
       json: {
@@ -390,10 +438,18 @@ export async function handleMvpRequest(rawBody: unknown): Promise<ApiHandlerResu
       };
     }
     console.error('[/api/mvp] Gemini call failed:', message);
+    const snippet = sanitizeErrorSnippet(message);
     return {
       status: status >= 500 ? 502 : status,
       json: {
-        error: 'Unable to generate AI MVP ratings right now. Tap Refresh AI to retry.',
+        error:
+          err instanceof SyntaxError
+            ? 'AI returned an unreadable MVP response. Tap Refresh AI to retry.'
+            : status === 404
+              ? `AI model not found on this API key (${status}). Check your key and model access.`
+              : status === 503 || status === 504 || status === 502
+                ? 'AI MVP service is temporarily busy. Tap Refresh AI to retry.'
+                : `Unable to generate AI MVP ratings (${status}${snippet ? `: ${snippet}` : ''}).`,
       },
     };
   }
