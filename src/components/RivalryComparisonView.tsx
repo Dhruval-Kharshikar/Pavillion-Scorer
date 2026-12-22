@@ -9,8 +9,8 @@ import {
 } from 'lucide-react';
 import { CricketMatch, MatchVisibility, Rivalry } from '../types/cricket';
 import {
+  calcBattingAverage,
   calcEconomy,
-  calcStrikeRate,
   getAllInningsList,
   getRivalryDisplayHeading,
 } from '../utils/scoringEngine';
@@ -210,7 +210,7 @@ export function RivalryComparisonView({
     const headToHead = getRivalryHeadToHead(rivalry, matches, formatFilter);
     const batterMap = new Map<
       string,
-      { name: string; team: string; runs: number; balls: number }
+      { name: string; team: string; runs: number; outs: number }
     >();
     const bowlerMap = new Map<
       string,
@@ -228,10 +228,10 @@ export function RivalryComparisonView({
             name: b.name.trim(),
             team: inn.battingTeam.trim(),
             runs: 0,
-            balls: 0,
+            outs: 0,
           };
           prev.runs += b.runs;
-          prev.balls += b.balls;
+          if (b.isOut) prev.outs += 1;
           batterMap.set(key, prev);
         });
 
@@ -256,16 +256,17 @@ export function RivalryComparisonView({
     const batterRows: LeaderboardRow[] = Array.from(batterMap.values())
       .sort((a, b) => {
         if (b.runs !== a.runs) return b.runs - a.runs;
-        const srA = a.balls > 0 ? a.runs / a.balls : 0;
-        const srB = b.balls > 0 ? b.runs / b.balls : 0;
-        return srB - srA;
+        const avgA = a.outs > 0 ? a.runs / a.outs : a.runs > 0 ? Number.POSITIVE_INFINITY : 0;
+        const avgB = b.outs > 0 ? b.runs / b.outs : b.runs > 0 ? Number.POSITIVE_INFINITY : 0;
+        if (avgA !== avgB) return avgB - avgA;
+        return 0;
       })
       .map((batter) => ({
         key: `${batter.name}_${batter.team}`,
         name: batter.name,
         team: batter.team,
         primary: batter.runs,
-        secondary: calcStrikeRate(batter.runs, batter.balls),
+        secondary: calcBattingAverage(batter.runs, batter.outs),
       }));
 
     const bowlerRows: LeaderboardRow[] = Array.from(bowlerMap.values())
@@ -470,7 +471,7 @@ export function RivalryComparisonView({
           singularLabel="Batter"
           pluralLabel="Batters"
           primaryColLabel={{ mobile: 'Runs', desktop: 'Runs' }}
-          secondaryColLabel={{ mobile: 'SR', desktop: 'Strike Rate' }}
+          secondaryColLabel={{ mobile: 'Avg', desktop: 'Average' }}
           rows={batterRows}
           limit={visibleBattersLimit}
           onChangeLimit={setVisibleBattersLimit}

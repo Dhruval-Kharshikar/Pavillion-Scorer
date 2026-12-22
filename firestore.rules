@@ -152,6 +152,77 @@ service cloud.firestore {
         );
 
       allow delete: if signedIn() && validId(matchId) && resource.data.ownerId == request.auth.uid;
+
+      function isValidCommentary(data, parentMatchId, parentOwnerId) {
+        return data.keys().hasAll([
+            'matchId',
+            'ownerId',
+            'inningsNumber',
+            'ballId',
+            'overDisplay',
+            'ballLabel',
+            'eventType',
+            'text',
+            'createdAtMs',
+            'createdAt'
+          ])
+          && data.keys().hasOnly([
+            'matchId',
+            'ownerId',
+            'inningsNumber',
+            'ballId',
+            'overDisplay',
+            'ballLabel',
+            'eventType',
+            'text',
+            'createdAtMs',
+            'createdAt'
+          ])
+          && data.matchId is string && data.matchId == parentMatchId && validId(data.matchId)
+          && data.ownerId is string && data.ownerId == parentOwnerId && validId(data.ownerId)
+          && data.inningsNumber is int && data.inningsNumber in [1, 2, 3, 4]
+          && data.ballId is string && validId(data.ballId)
+          && data.overDisplay is string && data.overDisplay.size() >= 1 && data.overDisplay.size() <= 16
+          && data.ballLabel is string && data.ballLabel.size() >= 1 && data.ballLabel.size() <= 24
+          && data.eventType in ['milestone', 'wicket', 'boundary', 'dot', 'extra', 'normal']
+          && data.text is string && data.text.size() >= 1 && data.text.size() <= 600
+          && data.createdAtMs is int && data.createdAtMs >= 0;
+      }
+
+      function canReadMatchCommentary(parentMatchId) {
+        let parentDoc = get(/databases/$(database)/documents/matches/$(parentMatchId));
+        return parentDoc != null && parentDoc.data != null && (
+          (signedIn() && parentDoc.data.ownerId == request.auth.uid)
+          || (isPublicMatch(parentDoc.data) && isPartnerOf(parentDoc.data.ownerId))
+          || (parentDoc.data.isShared == true && isPublicMatch(parentDoc.data))
+        );
+      }
+
+      function canCreateMatchCommentary(parentMatchId) {
+        let parentDoc = get(/databases/$(database)/documents/matches/$(parentMatchId));
+        return parentDoc != null
+          && parentDoc.data != null
+          && parentDoc.data.status != 'completed'
+          && (parentDoc.data.ownerId == request.auth.uid || (isPublicMatch(parentDoc.data) && isPartnerOf(parentDoc.data.ownerId)))
+          && isValidCommentary(request.resource.data, parentMatchId, parentDoc.data.ownerId)
+          && request.resource.data.createdAt == request.time;
+      }
+
+      function canDeleteMatchCommentary(parentMatchId) {
+        let parentDoc = get(/databases/$(database)/documents/matches/$(parentMatchId));
+        return parentDoc != null && parentDoc.data != null && (
+          parentDoc.data.ownerId == request.auth.uid
+          || (parentDoc.data.status != 'completed' && isPublicMatch(parentDoc.data) && isPartnerOf(parentDoc.data.ownerId))
+        );
+      }
+
+      match /commentary/{entryId} {
+        allow get: if validId(matchId) && validId(entryId) && canReadMatchCommentary(matchId);
+        allow list: if validId(matchId) && canReadMatchCommentary(matchId);
+        allow create: if signedIn() && validId(matchId) && validId(entryId) && canCreateMatchCommentary(matchId);
+        allow update: if false;
+        allow delete: if signedIn() && validId(matchId) && validId(entryId) && canDeleteMatchCommentary(matchId);
+      }
     }
 
     function isValidRivalry(data) {

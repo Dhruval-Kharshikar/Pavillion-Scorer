@@ -8,6 +8,7 @@ import {
   History,
   Lock,
   LogIn,
+  MessageSquareText,
   PlusCircle,
   Radio,
   RotateCcw,
@@ -159,7 +160,7 @@ export function LandingPage({
             </h1>
 
             <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-lg">
-              Live ball-by-ball cricket scoring with 1-tap undo, scorer Partnerships, spectator links, and team rivalries.
+              Live ball-by-ball cricket scoring with AI commentary, 1-tap undo, scorer Partnerships, spectator links, and team rivalries.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -622,6 +623,42 @@ export function LandingPage({
             </div>
           </motion.div>
 
+          {/* Bento 4B (1 col): AI Live Analytical Commentary */}
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.28, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
+            className="lg:col-span-3 p-4 sm:p-6 max-lg:border-b max-lg:border-blue-100 max-lg:dark:border-blue-900/50 lg:bg-white lg:dark:bg-[#0A1735] lg:border lg:border-blue-200/80 lg:dark:border-blue-900/50 lg:rounded-2xl lg:shadow-xs"
+          >
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-center">
+              <div className="lg:col-span-6 space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <MessageSquareText className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600 dark:text-sky-400 shrink-0" />
+                  <h3 className="font-display text-base sm:text-xl font-bold text-[#0A1D3D] dark:text-white">
+                    AI Live Commentary
+                  </h3>
+                </div>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
+                  Playful, friendly banter after every ball—dropping verified stats only when a milestone hits, the match gets tense, or a fun quirk pops up.
+                </p>
+              </div>
+
+              <div className="hidden lg:block lg:col-span-6 rounded-xl bg-slate-50 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+                <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums">
+                  <span className="font-bold text-[#0A1D3D] dark:text-white">14.3</span>
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                  <span className="font-semibold text-amber-700 dark:text-amber-300">4</span>
+                  <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+                  <span className="font-sans font-medium text-amber-700 dark:text-amber-300">Milestone</span>
+                </div>
+                <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-200">
+                  Finally! A. Sharma raises the bat for fifty off 32—ending a 35-innings, 60-day wait. Someone check if the dressing room has chilled water ready, because that was pure relief!
+                </p>
+              </div>
+            </div>
+          </motion.div>
+
           {/* Bento 5 (Full 3 cols): Partnership Hub, Live Co-Scoring & Public/Private Matches */}
           <motion.div
             initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
@@ -719,7 +756,7 @@ export function LandingPage({
           <span className="font-display font-semibold text-[#0A1D3D] dark:text-slate-200">
             Pavilion Scorer
           </span>
-          <span>Ball-by-ball cricket scoring · Partnership co-scoring · Live spectator links · Archives &amp; rivalries</span>
+          <span>Ball-by-ball cricket scoring · AI commentary · Partnership co-scoring · Live spectator links · Archives &amp; rivalries</span>
         </footer>
       </section>
     </div>

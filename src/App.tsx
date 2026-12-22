@@ -27,6 +27,7 @@ import { MatchCompletedModal } from './components/MatchCompletedModal';
 import { MatchHistoryView } from './components/MatchHistoryView';
 import { MatchInsightsTab } from './components/MatchInsightsTab';
 import { MatchSummaryTab } from './components/MatchSummaryTab';
+import { MvpTab } from './components/MvpTab';
 import { NewMatchSetup } from './components/NewMatchSetup';
 import { PartnershipsView } from './components/PartnershipsView';
 import { RivalriesView } from './components/RivalriesView';
@@ -98,9 +99,9 @@ import {
   updateMatchDetails,
 } from './utils/scoringEngine';
 
-type ScoringTab = 'live' | 'scorecard' | 'insights';
-type SpectatorTab = 'live' | 'scorecard' | 'insights';
-type ArchivedTab = 'summary' | 'scorecard' | 'insights';
+type ScoringTab = 'live' | 'scorecard' | 'insights' | 'mvp';
+type SpectatorTab = 'live' | 'scorecard' | 'insights' | 'mvp';
+type ArchivedTab = 'summary' | 'scorecard' | 'insights' | 'mvp';
 type ThemeMode = 'light' | 'dark';
 
 const LOCAL_MATCH_STORAGE_KEY = 'pavilion_scorer_guest_match_v1';
@@ -142,18 +143,21 @@ const SCORING_TAB_ORDER: Record<ScoringTab, number> = {
   live: 0,
   scorecard: 1,
   insights: 2,
+  mvp: 3,
 };
 
 const SPECTATOR_TAB_ORDER: Record<SpectatorTab, number> = {
   live: 0,
   scorecard: 1,
   insights: 2,
+  mvp: 3,
 };
 
 const ARCHIVED_TAB_ORDER: Record<ArchivedTab, number> = {
   summary: 0,
   scorecard: 1,
   insights: 2,
+  mvp: 3,
 };
 
 export default function App() {
@@ -1986,6 +1990,7 @@ export default function App() {
                               { id: 'live', label: 'Live Score' },
                               { id: 'scorecard', label: 'Scorecard' },
                               { id: 'insights', label: 'Insights' },
+                              { id: 'mvp', label: 'MVP' },
                             ] as const
                           ).map((tab) => {
                             const isActive = spectatorTab === tab.id;
@@ -1996,7 +2001,7 @@ export default function App() {
                                 role="tab"
                                 aria-selected={isActive}
                                 onClick={() => switchSpectatorTab(tab.id)}
-                                className={`relative flex-1 sm:flex-initial py-2.5 px-4 sm:px-6 text-xs font-semibold bg-transparent transition-colors whitespace-nowrap focus:outline-none ${
+                                className={`relative flex-1 sm:flex-initial py-2.5 px-2 sm:px-6 text-xs font-semibold bg-transparent transition-colors whitespace-nowrap focus:outline-none ${
                                   isActive
                                     ? 'text-blue-600 dark:text-blue-300'
                                     : 'text-slate-500 hover:text-slate-800 dark:text-blue-100/70 dark:hover:text-white'
@@ -2063,6 +2068,19 @@ export default function App() {
                             className="w-full"
                           >
                             <MatchInsightsTab key={spectatorMatch.id} match={spectatorMatch} />
+                          </motion.div>
+                        )}
+
+                        {spectatorTab === 'mvp' && (
+                          <motion.div
+                            key="spectator-mvp"
+                            initial={{ opacity: 0, x: spectatorTabDirection * 24 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: -spectatorTabDirection * 24 }}
+                            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                            className="w-full"
+                          >
+                            <MvpTab key={spectatorMatch.id} match={spectatorMatch} readOnly />
                           </motion.div>
                         )}
                       </AnimatePresence>
@@ -2333,6 +2351,7 @@ export default function App() {
                               { id: 'summary', label: 'Match Summary' },
                               { id: 'scorecard', label: 'Scorecard' },
                               { id: 'insights', label: 'Insights' },
+                              { id: 'mvp', label: 'MVP' },
                             ] as const
                           ).map((tab) => {
                             const isActive = archivedTab === tab.id;
@@ -2409,6 +2428,19 @@ export default function App() {
                             className="w-full"
                           >
                             <MatchInsightsTab key={viewingArchivedMatch.id} match={viewingArchivedMatch} />
+                          </motion.div>
+                        )}
+
+                        {archivedTab === 'mvp' && (
+                          <motion.div
+                            key="archived-mvp"
+                            initial={{ opacity: 0, x: archivedTabDirection * 24 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: -archivedTabDirection * 24 }}
+                            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                            className="w-full"
+                          >
+                            <MvpTab key={viewingArchivedMatch.id} match={viewingArchivedMatch} />
                           </motion.div>
                         )}
                       </AnimatePresence>
@@ -3061,6 +3093,7 @@ export default function App() {
                             { id: 'live', label: 'Live Score' },
                             { id: 'scorecard', label: 'Scorecard' },
                             { id: 'insights', label: 'Insights' },
+                            { id: 'mvp', label: 'MVP' },
                           ] as const
                         ).map((tab) => {
                           const isActive = scoringTab === tab.id;
@@ -3071,7 +3104,7 @@ export default function App() {
                               role="tab"
                               aria-selected={isActive}
                               onClick={() => switchScoringTab(tab.id)}
-                              className={`relative flex-1 sm:flex-initial py-2.5 px-4 sm:px-6 text-xs font-semibold bg-transparent transition-colors whitespace-nowrap focus:outline-none ${
+                              className={`relative flex-1 sm:flex-initial py-2.5 px-2 sm:px-6 text-xs font-semibold bg-transparent transition-colors whitespace-nowrap focus:outline-none ${
                                 isActive
                                   ? 'text-blue-600 dark:text-blue-300'
                                   : 'text-slate-500 hover:text-slate-800 dark:text-blue-100/70 dark:hover:text-white'
@@ -3155,6 +3188,19 @@ export default function App() {
                           className="w-full"
                         >
                           <MatchInsightsTab key={activeLiveMatch.id} match={activeLiveMatch} />
+                        </motion.div>
+                      )}
+
+                      {scoringTab === 'mvp' && (
+                        <motion.div
+                          key="tab-mvp"
+                          initial={{ opacity: 0, x: tabDirection * 24 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          exit={{ opacity: 0, x: -tabDirection * 24 }}
+                          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                          className="w-full"
+                        >
+                          <MvpTab key={activeLiveMatch.id} match={activeLiveMatch} />
                         </motion.div>
                       )}
                     </AnimatePresence>

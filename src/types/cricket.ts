@@ -241,3 +241,83 @@ export interface Partnership {
   createdAtMs: number;
   updatedAtMs: number;
 }
+
+export type CommentaryEventType =
+  | 'milestone'
+  | 'wicket'
+  | 'boundary'
+  | 'dot'
+  | 'extra'
+  | 'normal';
+
+export interface CommentaryEntry {
+  id: string;
+  matchId: string;
+  ownerId: string;
+  inningsNumber: InningsNumber;
+  ballId: string;
+  overDisplay: string;
+  ballLabel: string;
+  eventType: CommentaryEventType;
+  text: string;
+  createdAtMs: number;
+}
+
+export interface MvpImpactFactor {
+  label: string;
+  delta: number;
+}
+
+export interface MvpPlayerRow {
+  key: string;
+  name: string;
+  teamName: string;
+  teamShort: string;
+  teamSide: 'A' | 'B';
+  // Batting totals across match
+  runs: number;
+  balls: number;
+  fours: number;
+  sixes: number;
+  batted: boolean;
+  isOut: boolean;
+  notOuts: number;
+  ducks: number;
+  strikeRate: string;
+  // Bowling totals across match
+  bowled: boolean;
+  legalBalls: number;
+  overs: string;
+  maidens: number;
+  runsConceded: number;
+  wickets: number;
+  economy: string;
+  dotBalls: number;
+  wides: number;
+  noBalls: number;
+  // Fielding totals across match
+  catches: number;
+  runOuts: number;
+  stumpings: number;
+  // Ratings
+  baseRating: number;
+  rating: number;
+  aiRating?: number;
+  verdict?: string;
+  factors: MvpImpactFactor[];
+}
+
+export interface MvpAiRatingPayload {
+  key: string;
+  aiRating: number;
+  verdict: string;
+}
+
+export interface MvpAnalysisResult {
+  mvpKey: string;
+  mvpName: string;
+  mvpReason: string;
+  ratings: MvpAiRatingPayload[];
+  generatedAtMs: number;
+  signature: string;
+}

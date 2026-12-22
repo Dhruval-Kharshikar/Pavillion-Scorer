@@ -417,6 +417,11 @@ export function calcEconomy(runs: number, legalBalls: number): string {
   return ((runs / legalBalls) * 6).toFixed(2);
 }
 
+export function calcBattingAverage(runs: number, outs: number): string {
+  if (outs === 0) return '—';
+  return (runs / outs).toFixed(2);
+}
+
 export function createBatter(name: string, battingOrder: number, id?: string): BatterStats {
   return {
     id: id || makeId('bat'),

@@ -17,6 +17,7 @@ import {
   getDeliveryAnimationDurationSec,
   ShotOutcome,
 } from './CricketGroundAnimation';
+import { AICommentaryPanel } from './AICommentaryPanel';
 import { FormErrorBanner } from './FormErrorBanner';
 import {
   BallEvent,
@@ -45,6 +46,7 @@ interface LiveScoreTabProps {
   match: CricketMatch;
   matches?: CricketMatch[];
   readOnly?: boolean;
+  canWriteCommentary?: boolean;
   onRecordBall?: (input: RecordBallInput) => void;
   onUndoBall?: () => void;
   onSwapStrike?: () => void;
@@ -318,6 +320,7 @@ export function LiveScoreTab({
   match,
   matches = [],
   readOnly = false,
+  canWriteCommentary,
   onRecordBall,
   onUndoBall,
   onSwapStrike,
@@ -729,21 +732,6 @@ export function LiveScoreTab({
     tenWicketDismissedKey !== currentTenWicketKey;
 
   const currentOverNumber = Math.floor(innings.legalBalls / 6);
-  const currentOverBalls: BallEvent[] = innings.balls.filter(
-    (b) => b.overNumber === currentOverNumber
-  );
-
-  // If 6 legal balls just finished and last ball was in previous over
-  const justFinishedOver =
-    innings.legalBalls > 0 &&
-    innings.legalBalls % 6 === 0 &&
-    !innings.isCompleted &&
-    currentOverBalls.length === 0;
-  const previousOverBalls = justFinishedOver
-    ? innings.balls.filter((b) => b.overNumber === currentOverNumber - 1)
-    : [];
-
-  const displayOverBalls = justFinishedOver ? previousOverBalls : currentOverBalls;
 
   const leadTrailText = testMode ? getLeadTrailText(match) : null;
   const followOnDeficit = testMode ? getFollowOnDeficit(match) : null;
@@ -1783,10 +1771,10 @@ export function LiveScoreTab({
           )}
 
           {/* Unified Crease Matchup, Current Over & Extras Card — matched to Scorecard & Insights UI */}
-          <div className="w-full space-y-0 overflow-hidden md:rounded-2xl border-y md:border border-blue-200/80 dark:border-slate-800 bg-white dark:bg-[#0D2144] md:shadow-xs">
+          <div className="w-full space-y-0 md:rounded-2xl border-y md:border border-blue-200/80 dark:border-slate-800 bg-white dark:bg-[#0D2144] md:shadow-xs">
             {/* On-Crease Batters Table */}
             <section>
-              <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-sky-200/90 dark:bg-[#070E20] border-b border-sky-300/90 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between gap-4">
+              <div className="px-4 sm:px-5 py-3 sm:py-3.5 md:rounded-t-2xl bg-sky-200/90 dark:bg-[#070E20] border-b border-sky-300/90 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between gap-4">
                 <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
                   Batters at Crease
                 </h3>
@@ -2015,52 +2003,15 @@ export function LiveScoreTab({
               )}
             </section>
 
-            {/* Current / End of Over Ball-by-Ball Timeline (hidden after match completed) */}
-            {match.status !== 'completed' && (
-              <section aria-label="Current Over Timeline">
-                <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-sky-200/90 dark:bg-[#070E20] border-y border-sky-300/90 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between gap-2">
-                  <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                    {justFinishedOver
-                      ? 'This Over'
-                      : `This Over (${currentOverNumber + 1})`}
-                  </h3>
-                  {!readOnly && match.status === 'in_progress' && innings.balls.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={onUndoBall}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold text-blue-800 hover:text-blue-950 bg-white/85 hover:bg-white border border-sky-300/80 dark:border-white/25 dark:text-white dark:bg-white/15 dark:hover:bg-white/25 transition-colors whitespace-nowrap"
-                    >
-                      <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                      <span>Undo</span>
-                    </button>
-                  )}
-                </div>
-                <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-white dark:bg-[#0D2144] flex items-center flex-nowrap gap-1.5 sm:gap-2 overflow-x-auto thin-scrollbar w-full">
-                  {displayOverBalls.length === 0 ? (
-                    <span className="text-xs text-slate-400 dark:text-slate-500 whitespace-nowrap">
-                      No deliveries bowled yet
-                    </span>
-                  ) : (
-                    displayOverBalls.map((ball) => (
-                      <span
-                        key={ball.id}
-                        className={`inline-flex items-center justify-center min-w-[32px] sm:min-w-[36px] h-7 sm:h-8 px-1.5 sm:px-2 rounded-lg font-mono text-[11px] sm:text-xs font-semibold tabular-nums shrink-0 whitespace-nowrap ${
-                          ball.isWicket && ball.dismissalType === 'retired_hurt'
-                            ? 'bg-amber-600 text-white'
-                            : ball.isWicket
-                              ? 'bg-red-700 text-white'
-                              : ball.batsmanRuns === 4 || ball.batsmanRuns === 6
-                                ? 'bg-blue-600 dark:bg-blue-700 text-white'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100'
-                        }`}
-                      >
-                        {ball.label}
-                      </span>
-                    ))
-                  )}
-                </div>
-              </section>
-            )}
+            {/* AI Live Commentary (includes End-of-Over summary cards and Undo) */}
+            <AICommentaryPanel
+              match={match}
+              innings={innings}
+              allMatches={matches}
+              readOnly={readOnly}
+              canWrite={canWriteCommentary ?? !readOnly}
+              onUndoBall={onUndoBall}
+            />
 
             {/* Innings Extras & Summary */}
             <section>
@@ -2069,7 +2020,7 @@ export function LiveScoreTab({
                   Innings Extras &amp; Summary
                 </h3>
               </div>
-              <div className="p-4 sm:p-5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-white dark:bg-[#0D2144]">
+              <div className="p-4 sm:p-5 md:rounded-b-2xl grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-white dark:bg-[#0D2144]">
                 <div className="flex items-center justify-between p-3 rounded-xl bg-slate-100 dark:bg-[#0A1735] border border-slate-200 dark:border-slate-700/70">
                   <span className="text-slate-600 dark:text-slate-300">Wides</span>
                   <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">

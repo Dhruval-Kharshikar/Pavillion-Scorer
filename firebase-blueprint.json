@@ -420,6 +420,82 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CommentaryEntry": {
+      "title": "CommentaryEntry",
+      "description": "AI-generated analytical ball-by-ball commentary stored per delivery in a match subcollection.",
+      "type": "object",
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent match document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the match owner."
+        },
+        "inningsNumber": {
+          "type": "integer",
+          "description": "Innings number (1 to 4)."
+        },
+        "ballId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identifier of the delivery inside the innings ball log."
+        },
+        "overDisplay": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "description": "Formatted over.ball reference such as 14.3."
+        },
+        "ballLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Compact delivery outcome label such as 4, W, or 1wd."
+        },
+        "eventType": {
+          "type": "string",
+          "enum": ["milestone", "wicket", "boundary", "dot", "extra", "normal"],
+          "description": "Classification of the delivery event."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "Analytical AI commentary prose for the delivery."
+        },
+        "createdAtMs": {
+          "type": "integer",
+          "description": "Client epoch timestamp in milliseconds for deterministic ordering."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when commentary was saved."
+        }
+      },
+      "required": [
+        "matchId",
+        "ownerId",
+        "inningsNumber",
+        "ballId",
+        "overDisplay",
+        "ballLabel",
+        "eventType",
+        "text",
+        "createdAtMs",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -430,6 +506,10 @@
     "/matches/{matchId}": {
       "schema": { "$ref": "#/entities/CricketMatch" },
       "description": "Cricket matches scored and owned by authenticated users, with optional public partner access."
+    },
+    "/matches/{matchId}/commentary/{entryId}": {
+      "schema": { "$ref": "#/entities/CommentaryEntry" },
+      "description": "Ball-by-ball analytical AI commentary lines for a match."
     },
     "/rivalries/{rivalryId}": {
       "schema": { "$ref": "#/entities/Rivalry" },
