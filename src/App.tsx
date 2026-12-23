@@ -34,6 +34,7 @@ import { RivalriesView } from './components/RivalriesView';
 import { RivalryComparisonView } from './components/RivalryComparisonView';
 import { ScorecardTab } from './components/ScorecardTab';
 import { ShareMatchModal } from './components/ShareMatchModal';
+import { SubscriptionModal } from './components/SubscriptionModal';
 import { AppSection, TopNav } from './components/TopNav';
 import { auth, googleProvider } from './services/firebase';
 import {
@@ -1735,6 +1736,14 @@ export default function App() {
     ? spectatorMatch
     : shareableMatches.find((m) => m.id === shareSelectedMatchId) || null;
 
+  const [subscriptionModalOpen, setSubscriptionModalOpen] = useState(false);
+  const [subscriptionModalMessage, setSubscriptionModalMessage] = useState<string | null>(null);
+
+  const handleOpenSubscription = (msg?: string) => {
+    setSubscriptionModalMessage(typeof msg === 'string' ? msg : null);
+    setSubscriptionModalOpen(true);
+  };
+
   const handleOpenMatchShare = (targetMatch: CricketMatch) => {
     setShareError(null);
     setShareSelectedMatchId(targetMatch.id);
@@ -1763,6 +1772,7 @@ export default function App() {
           }}
           onOpenAuth={() => handleOpenAuth('login')}
           onSignOut={handleSignOut}
+          onOpenSubscription={handleOpenSubscription}
         />
 
         <main>
@@ -2041,6 +2051,7 @@ export default function App() {
                               match={spectatorMatch}
                               readOnly
                               onViewScorecard={() => switchSpectatorTab('scorecard')}
+                              onOpenSubscription={handleOpenSubscription}
                             />
                           </motion.div>
                         )}
@@ -2080,7 +2091,12 @@ export default function App() {
                             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                             className="w-full"
                           >
-                            <MvpTab key={spectatorMatch.id} match={spectatorMatch} readOnly />
+                            <MvpTab
+                              key={spectatorMatch.id}
+                              match={spectatorMatch}
+                              readOnly
+                              onOpenSubscription={handleOpenSubscription}
+                            />
                           </motion.div>
                         )}
                       </AnimatePresence>
@@ -2121,6 +2137,7 @@ export default function App() {
                     onDeleteMatch={handleDeleteHistoryMatch}
                     onShareMatch={handleOpenMatchShare}
                     onOpenAuth={handleOpenAuth}
+                    onOpenSubscription={handleOpenSubscription}
                   />
                 ) : (
                   <HomeDashboard
@@ -2440,7 +2457,11 @@ export default function App() {
                             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                             className="w-full"
                           >
-                            <MvpTab key={viewingArchivedMatch.id} match={viewingArchivedMatch} />
+                            <MvpTab
+                              key={viewingArchivedMatch.id}
+                              match={viewingArchivedMatch}
+                              onOpenSubscription={handleOpenSubscription}
+                            />
                           </motion.div>
                         )}
                       </AnimatePresence>
@@ -3158,6 +3179,7 @@ export default function App() {
                               setInitialNewMatchTeams(null);
                               navigateSection('start_match');
                             }}
+                            onOpenSubscription={handleOpenSubscription}
                           />
                         </motion.div>
                       )}
@@ -3200,7 +3222,11 @@ export default function App() {
                           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                           className="w-full"
                         >
-                          <MvpTab key={activeLiveMatch.id} match={activeLiveMatch} />
+                          <MvpTab
+                            key={activeLiveMatch.id}
+                            match={activeLiveMatch}
+                            onOpenSubscription={handleOpenSubscription}
+                          />
                         </motion.div>
                       )}
                     </AnimatePresence>
@@ -3270,6 +3296,13 @@ export default function App() {
           onPreviewSpectator={enterSpectatorView}
           onOpenAuth={() => handleOpenAuth('login')}
           onClose={() => setShareModalOpen(false)}
+        />
+
+        <SubscriptionModal
+          isOpen={subscriptionModalOpen}
+          onClose={() => setSubscriptionModalOpen(false)}
+          onOpenAuth={(mode) => handleOpenAuth(mode || 'login')}
+          initialMessage={subscriptionModalMessage}
         />
       </div>
     </MotionConfig>

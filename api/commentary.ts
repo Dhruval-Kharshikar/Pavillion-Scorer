@@ -7,6 +7,7 @@ import {
 interface ServerlessReq {
   method?: string;
   body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
 }
 
 interface ServerlessRes {
@@ -29,7 +30,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
       return;
     }
 
-    const result = await handleCommentaryRequest(parsed.body);
+    const result = await handleCommentaryRequest(parsed.body, req.headers?.authorization);
     res.status(result.status).json(result.json);
   } catch (err) {
     const snippet = sanitizeErrorSnippet(err instanceof Error ? err.message : String(err));

@@ -1,8 +1,12 @@
 import { GoogleGenAI } from '@google/genai';
+import { getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 
 export const COMMENTARY_MODEL = 'gemini-3.5-flash-lite';
 const MAX_COMMENTARY_LENGTH = 600;
 const MAX_PROMPT_JSON_LENGTH = 16000;
+const DEFAULT_FIREBASE_PROJECT_ID = 'decoded-manifest-8drm3';
+const DEFAULT_ADMIN_EMAILS = ['dhruval.kharshikar1@gmail.com'];
 
 export const ALLOWED_LANGUAGES = new Set([
   'English',
@@ -33,6 +37,141 @@ export const ALLOWED_LANGUAGES = new Set([
 
 let cachedClient: GoogleGenAI | null = null;
 let cachedApiKey = '';
+
+function getFirebaseAdminApp() {
+  const projectId = (process.env.FIREBASE_PROJECT_ID || DEFAULT_FIREBASE_PROJECT_ID).trim();
+  return getApps().length > 0 ? getApp() : initializeApp({ projectId });
+}
+
+function getAdminEmailSet(): Set<string> {
+  const raw = (process.env.ADMIN_EMAILS || '').trim();
+  const emails = raw
+    ? raw
+        .split(',')
+        .map((email) => email.trim().toLowerCase())
+        .filter(Boolean)
+    : DEFAULT_ADMIN_EMAILS;
+  return new Set(emails);
+}
+
+function extractBearerToken(authHeader: string | string[] | undefined): string {
+  const raw = Array.isArray(authHeader) ? authHeader[0] : authHeader;
+  if (!raw || typeof raw !== 'string') return '';
+  const match = raw.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : '';
+}
+
+const DEFAULT_FIRESTORE_DATABASE_ID = 'ai-studio-d8d45eae-25e9-4003-8f08-38c0ec8d935d';
+
+async function checkUserProSubscription(token: string, uid: string): Promise<boolean> {
+  const projectId = (process.env.FIREBASE_PROJECT_ID || DEFAULT_FIREBASE_PROJECT_ID).trim();
+  const databaseId = (process.env.FIRESTORE_DATABASE_ID || DEFAULT_FIRESTORE_DATABASE_ID).trim();
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents/users/${uid}`;
+
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (!res.ok) {
+      return false;
+    }
+
+    const docData = (await res.json()) as {
+      fields?: {
+        subscription?: {
+          mapValue?: {
+            fields?: {
+              plan?: { stringValue?: string };
+              status?: { stringValue?: string };
+              validUntilMs?: { integerValue?: string | number };
+            };
+          };
+        };
+      };
+    };
+
+    const subFields = docData?.fields?.subscription?.mapValue?.fields;
+    if (!subFields) return false;
+
+    const plan = subFields.plan?.stringValue;
+    const status = subFields.status?.stringValue;
+    const rawValidUntil = subFields.validUntilMs?.integerValue;
+    const validUntilMs =
+      typeof rawValidUntil === 'string'
+        ? parseInt(rawValidUntil, 10)
+        : typeof rawValidUntil === 'number'
+          ? rawValidUntil
+          : 0;
+
+    if (plan === 'admin') return true;
+    if (plan === 'pro' && status === 'active') {
+      if (validUntilMs > 0 && validUntilMs < Date.now()) {
+        return false;
+      }
+      return true;
+    }
+    return false;
+  } catch (err) {
+    console.warn('[AI Auth] Failed to check user subscription via Firestore:', err);
+    return false;
+  }
+}
+
+async function verifyAdminOrProRequest(
+  authHeader: string | string[] | undefined
+): Promise<
+  | { ok: true; plan: 'admin' | 'pro' }
+  | { ok: false; status: number; json: Record<string, unknown> }
+> {
+  const token = extractBearerToken(authHeader);
+  if (!token) {
+    return {
+      ok: false,
+      status: 401,
+      json: {
+        error: 'Please sign in to access Pavilion Pro AI features.',
+        code: 'AUTH_REQUIRED',
+      },
+    };
+  }
+
+  try {
+    const decoded = await getAuth(getFirebaseAdminApp()).verifyIdToken(token);
+    const email = typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '';
+
+    // 1. Admin account has lifetime free unlimited access
+    if (decoded.email_verified && email && getAdminEmailSet().has(email)) {
+      return { ok: true, plan: 'admin' };
+    }
+
+    // 2. Check active Pavilion Pro subscription
+    const isPro = await checkUserProSubscription(token, decoded.uid);
+    if (isPro) {
+      return { ok: true, plan: 'pro' };
+    }
+
+    return {
+      ok: false,
+      status: 403,
+      json: {
+        error: 'Pavilion Pro subscription required. Upgrade to unlock AI Commentary and MVP ratings.',
+        code: 'SUBSCRIPTION_REQUIRED',
+      },
+    };
+  } catch (err) {
+    const snippet = sanitizeErrorSnippet(err instanceof Error ? err.message : String(err));
+    console.warn('[AI Auth] ID token verification failed:', snippet);
+    return {
+      ok: false,
+      status: 401,
+      json: { error: 'Your sign-in session expired or is invalid. Please sign in again.' },
+    };
+  }
+}
 
 function getNormalizedApiKey(): string {
   return (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
@@ -318,7 +457,15 @@ async function generateMvpRatings(
   throw lastError ?? new Error('Unable to generate AI MVP ratings.');
 }
 
-export async function handleCommentaryRequest(rawBody: unknown): Promise<ApiHandlerResult> {
+export async function handleCommentaryRequest(
+  rawBody: unknown,
+  authHeader?: string | string[]
+): Promise<ApiHandlerResult> {
+  const authCheck = await verifyAdminOrProRequest(authHeader);
+  if (!authCheck.ok) {
+    return { status: authCheck.status, json: authCheck.json };
+  }
+
   if (!getNormalizedApiKey()) {
     return {
       status: 503,
@@ -394,7 +541,15 @@ export async function handleCommentaryRequest(rawBody: unknown): Promise<ApiHand
   }
 }
 
-export async function handleMvpRequest(rawBody: unknown): Promise<ApiHandlerResult> {
+export async function handleMvpRequest(
+  rawBody: unknown,
+  authHeader?: string | string[]
+): Promise<ApiHandlerResult> {
+  const authCheck = await verifyAdminOrProRequest(authHeader);
+  if (!authCheck.ok) {
+    return { status: authCheck.status, json: authCheck.json };
+  }
+
   if (!getNormalizedApiKey()) {
     return {
       status: 503,

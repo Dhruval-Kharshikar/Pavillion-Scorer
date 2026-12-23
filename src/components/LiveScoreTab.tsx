@@ -67,6 +67,7 @@ interface LiveScoreTabProps {
   onFinishMatchOutcome?: (outcome: MatchOutcome) => void;
   onViewScorecard: () => void;
   onNewMatch?: () => void;
+  onOpenSubscription?: () => void;
 }
 
 const DISMISSAL_OPTIONS: { value: DismissalType; label: string }[] = [
@@ -334,6 +335,7 @@ export function LiveScoreTab({
   onFinishMatchOutcome,
   onViewScorecard,
   onNewMatch,
+  onOpenSubscription,
 }: LiveScoreTabProps) {
   const innings = getActiveInnings(match);
   const testMode = isTestMatch(match);
@@ -2011,6 +2013,7 @@ export function LiveScoreTab({
               readOnly={readOnly}
               canWrite={canWriteCommentary ?? !readOnly}
               onUndoBall={onUndoBall}
+              onOpenSubscription={onOpenSubscription}
             />
 
             {/* Innings Extras & Summary */}

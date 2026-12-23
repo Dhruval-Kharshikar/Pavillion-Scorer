@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   ArrowLeft,
+  Crown,
   Handshake,
   History,
   Home,
@@ -9,11 +10,13 @@ import {
   LogOut,
   Moon,
   PlusCircle,
+  Sparkles,
   Sun,
   Swords,
   User as UserIcon,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { isAdminUser, useSubscriptionAccess } from '../utils/admin';
 
 export type AppSection =
   | 'home'
@@ -35,6 +38,7 @@ interface TopNavProps {
   onNavigate: (section: AppSection) => void;
   onOpenAuth: () => void;
   onSignOut: () => void;
+  onOpenSubscription?: () => void;
 }
 
 const NAV_ITEMS: { id: Exclude<AppSection, 'scorer' | 'rivalry_comparison'>; label: string; icon: typeof Home }[] = [
@@ -56,7 +60,9 @@ export function TopNav({
   onNavigate,
   onOpenAuth,
   onSignOut,
+  onOpenSubscription,
 }: TopNavProps) {
+  const { isPro, isAdmin } = useSubscriptionAccess();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const hamburgerButtonRef = useRef<HTMLButtonElement | null>(null);
   const mobileDrawerRef = useRef<HTMLDivElement | null>(null);
@@ -216,6 +222,39 @@ export function TopNav({
               )}
             </button>
 
+            {onOpenSubscription && !isSpectatorMode && (
+              isAdmin ? (
+                <button
+                  type="button"
+                  onClick={onOpenSubscription}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400/20 text-amber-300 border border-amber-400/40 hover:bg-amber-400/30 font-bold text-xs shadow-xs transition-colors whitespace-nowrap min-h-[40px]"
+                  title="Admin Account — Unlimited AI Access"
+                >
+                  <Crown className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Admin</span>
+                </button>
+              ) : isPro ? (
+                <button
+                  type="button"
+                  onClick={onOpenSubscription}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 hover:bg-emerald-500/30 font-bold text-xs shadow-xs transition-colors whitespace-nowrap min-h-[40px]"
+                  title="Pavilion Pro Active"
+                >
+                  <Crown className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>Pro</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenSubscription}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 text-slate-950 font-bold text-xs shadow-md transition-all active:scale-95 whitespace-nowrap min-h-[40px]"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-slate-950" />
+                  <span>Pro Plan</span>
+                </button>
+              )
+            )}
+
             {isSpectatorMode ? (
               <button
                 type="button"
@@ -233,7 +272,7 @@ export function TopNav({
               <button
                 type="button"
                 onClick={onSignOut}
-                title={`Signed in as ${user.email || user.displayName} — Click to sign out`}
+                title={`Signed in as ${user.email || user.displayName}${isAdminUser(user) ? ' (Admin)' : ''} — Click to sign out`}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 dark:bg-amber-400 dark:hover:bg-amber-300 rounded-xl shadow-md transition-colors whitespace-nowrap shrink-0 min-h-[40px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
                 <span className="max-w-[140px] truncate">
@@ -422,6 +461,7 @@ export function TopNav({
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-[#0A1D3D] dark:text-white truncate">
                           {user.displayName || user.email?.split('@')[0] || 'Account'}
+                          {isAdminUser(user) ? ' · Admin' : ''}
                         </p>
                         {user.email && (
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
@@ -430,6 +470,33 @@ export function TopNav({
                         )}
                       </div>
                     </div>
+
+                    {onOpenSubscription && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          onOpenSubscription();
+                        }}
+                        className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Crown className="w-4 h-4 text-amber-500 shrink-0" />
+                          <div>
+                            <p className="text-xs font-bold text-[#0A1D3D] dark:text-white">
+                              {isAdmin ? 'Admin Account' : isPro ? 'Pavilion Pro Active' : 'Clubhouse (Free)'}
+                            </p>
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                              {isAdmin ? 'Unlimited AI commentary & MVP' : isPro ? 'AI Commentary & MVP Active' : 'Tap to unlock AI commentary & MVP'}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-bold text-blue-600 dark:text-sky-400 shrink-0">
+                          {isAdmin || isPro ? 'View' : 'Upgrade'}
+                        </span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => {

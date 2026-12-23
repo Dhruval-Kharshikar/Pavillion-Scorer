@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Swords,
   Users,
+  Crown,
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { CricketMatch } from '../types/cricket';
@@ -27,6 +28,7 @@ interface LandingPageProps {
   onDeleteMatch?: (matchId: string) => void;
   onShareMatch?: (match: CricketMatch) => void;
   onOpenAuth: (mode: 'login' | 'signup') => void;
+  onOpenSubscription?: () => void;
 }
 
 type PreviewRoute = 'summary' | 'scorecard' | 'insights';
@@ -80,6 +82,7 @@ export function LandingPage({
   onDeleteMatch,
   onShareMatch,
   onOpenAuth,
+  onOpenSubscription,
 }: LandingPageProps) {
   const prefersReducedMotion = useReducedMotion();
 
@@ -181,6 +184,17 @@ export function LandingPage({
                 <LogIn className="w-4 h-4 shrink-0" />
                 <span>Sign in to Sync Cloud</span>
               </button>
+
+              {onOpenSubscription && (
+                <button
+                  type="button"
+                  onClick={onOpenSubscription}
+                  className="min-h-[44px] px-4 py-2.5 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-sky-300 border border-blue-200 dark:border-blue-800/80 font-semibold text-sm rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Crown className="w-4 h-4 text-amber-500 shrink-0" />
+                  <span>Plans &amp; Pricing</span>
+                </button>
+              )}
             </div>
 
             <div className="pt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-500 dark:text-slate-400">
@@ -753,9 +767,23 @@ export function LandingPage({
         </div>
 
         <footer className="pt-4 border-t border-blue-200/60 dark:border-blue-900/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-          <span className="font-display font-semibold text-[#0A1D3D] dark:text-slate-200">
-            Pavilion Scorer
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="font-display font-semibold text-[#0A1D3D] dark:text-slate-200">
+              Pavilion Scorer
+            </span>
+            {onOpenSubscription && (
+              <>
+                <span>·</span>
+                <button
+                  type="button"
+                  onClick={onOpenSubscription}
+                  className="font-medium text-blue-600 dark:text-sky-400 hover:underline"
+                >
+                  Pro Pricing (₹149/mo)
+                </button>
+              </>
+            )}
+          </div>
           <span>Ball-by-ball cricket scoring · AI commentary · Partnership co-scoring · Live spectator links · Archives &amp; rivalries</span>
         </footer>
       </section>

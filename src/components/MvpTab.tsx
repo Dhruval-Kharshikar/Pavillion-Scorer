@@ -16,10 +16,12 @@ import {
   loadCachedMvpAnalysis,
   saveCachedMvpAnalysis,
 } from '../utils/mvpEngine';
+import { getAuthorizedJsonHeaders, useSubscriptionAccess } from '../utils/admin';
 
 interface MvpTabProps {
   match: CricketMatch;
   readOnly?: boolean;
+  onOpenSubscription?: () => void;
 }
 
 function getRatingBadgeClass(rating: number): string {
@@ -53,7 +55,9 @@ function formatFieldingSummary(row: MvpPlayerRow): string {
   return parts.length > 0 ? parts.join(' ') : '—';
 }
 
-export function MvpTab({ match, readOnly = false }: MvpTabProps) {
+export function MvpTab({ match, readOnly = false, onOpenSubscription }: MvpTabProps) {
+  const { isPro } = useSubscriptionAccess();
+  const canRunAi = !readOnly && isPro;
   const signature = useMemo(() => getMvpCacheSignature(match), [match]);
 
   const [aiAnalysis, setAiAnalysis] = useState<MvpAnalysisResult | null>(() => {
@@ -102,9 +106,10 @@ export function MvpTab({ match, readOnly = false }: MvpTabProps) {
 
     try {
       const payload = buildMvpApiPayload(match, baseRows);
+      const authHeaders = await getAuthorizedJsonHeaders();
       const response = await fetch('/api/mvp', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify(payload),
       });
 
@@ -163,15 +168,15 @@ export function MvpTab({ match, readOnly = false }: MvpTabProps) {
     }
   }, [match, baseRows, signature]);
 
-  // Auto-run once per uncached match state for the scorer/owner so MVP feels live without wasting tokens
+  // Auto-run once per uncached match state for the verified admin account only
   useEffect(() => {
-    if (readOnly || baseRows.length === 0) return;
+    if (!canRunAi || baseRows.length === 0) return;
     if (aiAnalysis && aiAnalysis.signature === signature) return;
     const key = `${match.id}:${signature}`;
     if (autoRequestedSigRef.current === key) return;
     autoRequestedSigRef.current = key;
     void runAiEvaluation();
-  }, [readOnly, match.id, signature, baseRows.length, aiAnalysis, runAiEvaluation]);
+  }, [canRunAi, match.id, signature, baseRows.length, aiAnalysis, runAiEvaluation]);
 
   const hasAiRatings = Boolean(aiAnalysis && aiAnalysis.signature === signature);
 
@@ -215,7 +220,7 @@ export function MvpTab({ match, readOnly = false }: MvpTabProps) {
               )}
             </div>
 
-            {!readOnly && (
+            {canRunAi ? (
               <button
                 type="button"
                 onClick={() => void runAiEvaluation()}
@@ -231,7 +236,20 @@ export function MvpTab({ match, readOnly = false }: MvpTabProps) {
                 )}
                 <span>{loading ? 'Analyzing...' : hasAiRatings ? 'Refresh AI' : 'AI Analyze'}</span>
               </button>
-            )}
+            ) : !readOnly && onOpenSubscription ? (
+              <button
+                type="button"
+                onClick={onOpenSubscription}
+                className="h-7 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-[11px] font-bold bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 text-slate-950 transition-all whitespace-nowrap shrink-0 shadow-xs active:scale-95"
+              >
+                <Sparkles className="w-3 h-3 text-slate-950" />
+                <span>AI Verdicts (Pro)</span>
+              </button>
+            ) : !readOnly ? (
+              <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
+                AI analysis: Pro only
+              </span>
+            ) : null}
           </div>
 
           {error && (
@@ -243,7 +261,7 @@ export function MvpTab({ match, readOnly = false }: MvpTabProps) {
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
                 <p className="leading-snug">{error}</p>
               </div>
-              {!readOnly && (
+              {canRunAi && (
                 <button
                   type="button"
                   onClick={() => void runAiEvaluation()}

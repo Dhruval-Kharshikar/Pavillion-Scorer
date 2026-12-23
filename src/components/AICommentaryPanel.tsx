@@ -4,11 +4,13 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Crown,
   Languages,
   Loader2,
   MessageSquareText,
   RotateCcw,
   RotateCw,
+  Sparkles,
 } from 'lucide-react';
 import {
   BallEvent,
@@ -34,6 +36,7 @@ import {
   saveMatchCommentary,
   subscribeMatchCommentary,
 } from '../services/commentaryService';
+import { getAuthorizedJsonHeaders, useSubscriptionAccess } from '../utils/admin';
 
 const AUTO_TOGGLE_STORAGE_KEY = 'pavilion_ai_commentary_auto';
 const INITIAL_VISIBLE_ITEMS = 6;
@@ -46,6 +49,7 @@ interface AICommentaryPanelProps {
   readOnly?: boolean;
   canWrite?: boolean;
   onUndoBall?: () => void;
+  onOpenSubscription?: () => void;
 }
 
 interface PendingError {
@@ -254,7 +258,9 @@ export function AICommentaryPanel({
   readOnly = false,
   canWrite = false,
   onUndoBall,
+  onOpenSubscription,
 }: AICommentaryPanelProps) {
+  const { isPro, isAdmin } = useSubscriptionAccess();
   const isCloudMatch = match.ownerId !== 'local' && Boolean(match.ownerId);
   const inningsNumber: InningsNumber = innings.inningsNumber ?? match.currentInnings;
 
@@ -375,9 +381,10 @@ export function AICommentaryPanel({
           allMatchesRef.current
         );
 
+        const authHeaders = await getAuthorizedJsonHeaders();
         const response = await fetch('/api/commentary', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: authHeaders,
           body: JSON.stringify({
             facts: built.facts,
             language: languageRef.current,
@@ -486,6 +493,7 @@ export function AICommentaryPanel({
       currLen > prevLen &&
       !readOnly &&
       canWrite &&
+      isPro &&
       autoEnabled &&
       match.status === 'in_progress'
     ) {
@@ -507,6 +515,7 @@ export function AICommentaryPanel({
     inningsNumber,
     readOnly,
     canWrite,
+    isPro,
     autoEnabled,
     isCloudMatch,
     requestCommentaryForBall,
@@ -592,7 +601,18 @@ export function AICommentaryPanel({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {!readOnly && canWrite && match.status !== 'completed' && (
+          {!readOnly && canWrite && !isPro && match.status !== 'completed' && onOpenSubscription && (
+            <button
+              type="button"
+              onClick={onOpenSubscription}
+              className="h-6 sm:h-7 inline-flex items-center gap-1 px-2.5 rounded-md text-[10px] sm:text-[11px] font-bold leading-none bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 text-slate-950 transition-all whitespace-nowrap shrink-0 shadow-xs active:scale-95"
+            >
+              <Sparkles className="w-3 h-3 text-slate-950" />
+              <span>Unlock AI (Pro)</span>
+            </button>
+          )}
+
+          {!readOnly && canWrite && isPro && match.status !== 'completed' && (
             <div ref={langMenuRef} className="relative">
               <button
                 type="button"
@@ -666,7 +686,7 @@ export function AICommentaryPanel({
             </button>
           )}
 
-          {!readOnly && canWrite && match.status !== 'completed' && (
+          {!readOnly && canWrite && isPro && match.status !== 'completed' && (
             <button
               type="button"
               onClick={toggleAuto}
@@ -721,9 +741,31 @@ export function AICommentaryPanel({
 
         {!isGenerating && feedItems.length === 0 && !errorState && (
           <div className="px-4 sm:px-5 py-4 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            {autoEnabled
-              ? 'Bowl the next delivery for playful live commentary—stats jump in only on milestones, tense moments, and fun quirks.'
-              : 'Auto commentary is paused. Turn Auto On to generate commentary after each delivery.'}
+            {!isPro && !readOnly && canWrite ? (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="font-semibold text-slate-800 dark:text-slate-200">
+                    Live AI Commentary is a Pavilion Pro feature.
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Upgrade to Pro to hear lively ball-by-ball banter across 24 languages. End-of-over summaries will still appear automatically.
+                  </p>
+                </div>
+                {onOpenSubscription && (
+                  <button
+                    type="button"
+                    onClick={onOpenSubscription}
+                    className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 text-slate-950 font-bold text-xs whitespace-nowrap shrink-0 self-start sm:self-auto shadow-xs transition-transform active:scale-95"
+                  >
+                    Unlock Pro — ₹149/mo
+                  </button>
+                )}
+              </div>
+            ) : autoEnabled ? (
+              'Bowl the next delivery for playful live commentary—stats jump in only on milestones, tense moments, and fun quirks.'
+            ) : (
+              'Auto commentary is paused. Turn Auto On to generate commentary after each delivery.'
+            )}
           </div>
         )}
 

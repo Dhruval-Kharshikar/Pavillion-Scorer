@@ -18,7 +18,7 @@ async function startServer() {
 
   app.post('/api/commentary', async (req: Request, res: Response) => {
     try {
-      const result = await handleCommentaryRequest(req.body);
+      const result = await handleCommentaryRequest(req.body, req.headers.authorization);
       res.status(result.status).json(result.json);
     } catch (err) {
       const snippet = sanitizeErrorSnippet(err instanceof Error ? err.message : String(err));
@@ -31,7 +31,7 @@ async function startServer() {
 
   app.post('/api/mvp', async (req: Request, res: Response) => {
     try {
-      const result = await handleMvpRequest(req.body);
+      const result = await handleMvpRequest(req.body, req.headers.authorization);
       res.status(result.status).json(result.json);
     } catch (err) {
       const snippet = sanitizeErrorSnippet(err instanceof Error ? err.message : String(err));
