@@ -1,10 +1,8 @@
-import { doc, getDoc, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
-import { BillingCycle, UserSubscription } from '../types/subscription';
+import { UserSubscription } from '../types/subscription';
 import { isAdminUser } from '../utils/admin';
 import { User } from 'firebase/auth';
-
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export function isSubscriptionActive(
   sub: UserSubscription | null | undefined,
@@ -14,12 +12,28 @@ export function isSubscriptionActive(
     return true;
   }
   if (!sub) return false;
-  if (sub.plan === 'admin') return true;
   if (sub.plan !== 'pro' || sub.status !== 'active') return false;
-  if (typeof sub.validUntilMs === 'number' && sub.validUntilMs < Date.now()) {
+  if (!sub.orderId || !sub.paymentId || !sub.proof) return false;
+  if (typeof sub.validUntilMs !== 'number' || sub.validUntilMs <= Date.now()) {
     return false;
   }
   return true;
+}
+
+function parseUserSubscription(raw: unknown): UserSubscription | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rawSub = raw as Partial<UserSubscription>;
+  if (!rawSub.plan) return null;
+  return {
+    plan: rawSub.plan === 'pro' ? 'pro' : 'free',
+    status: rawSub.status === 'active' ? 'active' : 'inactive',
+    billingCycle: rawSub.billingCycle === 'yearly' ? 'yearly' : 'monthly',
+    validUntilMs: typeof rawSub.validUntilMs === 'number' ? rawSub.validUntilMs : undefined,
+    subscribedAtMs: typeof rawSub.subscribedAtMs === 'number' ? rawSub.subscribedAtMs : undefined,
+    orderId: typeof rawSub.orderId === 'string' ? rawSub.orderId : undefined,
+    paymentId: typeof rawSub.paymentId === 'string' ? rawSub.paymentId : undefined,
+    proof: typeof rawSub.proof === 'string' ? rawSub.proof : undefined,
+  };
 }
 
 export function subscribeUserSubscription(
@@ -33,17 +47,9 @@ export function subscribeUserSubscription(
     (snap) => {
       if (snap.exists()) {
         const data = snap.data();
-        const rawSub = data.subscription as Partial<UserSubscription> | undefined;
-        if (rawSub && typeof rawSub === 'object') {
-          onUpdate({
-            plan: rawSub.plan === 'pro' ? 'pro' : 'free',
-            status: rawSub.status === 'active' ? 'active' : 'inactive',
-            billingCycle: rawSub.billingCycle === 'yearly' ? 'yearly' : 'monthly',
-            validUntilMs: typeof rawSub.validUntilMs === 'number' ? rawSub.validUntilMs : undefined,
-            subscribedAtMs:
-              typeof rawSub.subscribedAtMs === 'number' ? rawSub.subscribedAtMs : undefined,
-            orderId: typeof rawSub.orderId === 'string' ? rawSub.orderId : undefined,
-          });
+        const parsed = parseUserSubscription(data.subscription);
+        if (parsed) {
+          onUpdate(parsed);
           return;
         }
       }
@@ -61,65 +67,29 @@ export async function getUserSubscription(userId: string): Promise<UserSubscript
   try {
     const snap = await getDoc(doc(db, 'users', userId));
     if (!snap.exists()) return null;
-    const data = snap.data();
-    const rawSub = data.subscription as Partial<UserSubscription> | undefined;
-    if (rawSub && typeof rawSub === 'object' && rawSub.plan) {
-      return {
-        plan: rawSub.plan === 'pro' ? 'pro' : 'free',
-        status: rawSub.status === 'active' ? 'active' : 'inactive',
-        billingCycle: rawSub.billingCycle === 'yearly' ? 'yearly' : 'monthly',
-        validUntilMs: typeof rawSub.validUntilMs === 'number' ? rawSub.validUntilMs : undefined,
-        subscribedAtMs:
-          typeof rawSub.subscribedAtMs === 'number' ? rawSub.subscribedAtMs : undefined,
-        orderId: typeof rawSub.orderId === 'string' ? rawSub.orderId : undefined,
-      };
-    }
-    return null;
+    return parseUserSubscription(snap.data().subscription);
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
 
-export async function activateProSubscription(
+export async function saveVerifiedSubscription(
   userId: string,
-  cycle: BillingCycle,
-  orderId?: string
-): Promise<UserSubscription> {
-  const path = `users/${userId}`;
-  const now = Date.now();
-  const durationDays = cycle === 'yearly' ? 365 : 30;
-  const validUntilMs = now + durationDays * MS_PER_DAY;
-
-  const newSub: UserSubscription = {
-    plan: 'pro',
-    status: 'active',
-    billingCycle: cycle,
-    validUntilMs,
-    subscribedAtMs: now,
-    orderId: orderId || `order_${Math.random().toString(36).slice(2, 10)}`,
-  };
-
-  try {
-    const ref = doc(db, 'users', userId);
-    await updateDoc(ref, {
-      subscription: newSub,
-      updatedAt: serverTimestamp(),
-    });
-    return newSub;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function cancelProSubscription(userId: string): Promise<void> {
+  sub: UserSubscription
+): Promise<void> {
   const path = `users/${userId}`;
   try {
     const ref = doc(db, 'users', userId);
-    await updateDoc(ref, {
-      'subscription.status': 'canceled',
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(
+      ref,
+      {
+        uid: userId,
+        subscription: sub,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }

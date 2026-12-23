@@ -178,6 +178,7 @@ export interface CricketMatch {
   followOnPending?: boolean;
   dayHistory?: DayProgress[];
   isShared?: boolean;
+  aiEnabled?: boolean;
   visibility?: MatchVisibility;
   createdAtMs: number;
   updatedAtMs: number;

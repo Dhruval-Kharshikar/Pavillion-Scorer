@@ -7,6 +7,7 @@ import {
   Crown,
   Languages,
   Loader2,
+  Lock,
   MessageSquareText,
   RotateCcw,
   RotateCw,
@@ -36,17 +37,59 @@ import {
   saveMatchCommentary,
   subscribeMatchCommentary,
 } from '../services/commentaryService';
+import { setMatchAiEnabledInFirestore } from '../services/matchService';
 import { getAuthorizedJsonHeaders, useSubscriptionAccess } from '../utils/admin';
 
 const AUTO_TOGGLE_STORAGE_KEY = 'pavilion_ai_commentary_auto';
 const INITIAL_VISIBLE_ITEMS = 6;
 const BATTER_MILESTONES = [300, 250, 200, 150, 100, 50] as const;
 
+const DEMO_BLUR_COMMENTARY_ENTRIES: CommentaryEntry[] = [
+  {
+    id: 'demo-blur-1',
+    matchId: 'demo',
+    ownerId: 'demo',
+    inningsNumber: 1,
+    ballId: 'b1',
+    overDisplay: '14.3',
+    ballLabel: '4',
+    eventType: 'boundary',
+    text: 'Crisp crack of willow! Driven delightfully through the covers for a boundary, pure class from the batter.',
+    createdAtMs: Date.now() - 30000,
+  },
+  {
+    id: 'demo-blur-2',
+    matchId: 'demo',
+    ownerId: 'demo',
+    inningsNumber: 1,
+    ballId: 'b2',
+    overDisplay: '14.2',
+    ballLabel: 'W',
+    eventType: 'wicket',
+    text: 'Gone! Up goes the finger and the bowling dugout erupts! Brilliant deception through the air to break the partnership.',
+    createdAtMs: Date.now() - 60000,
+  },
+  {
+    id: 'demo-blur-3',
+    matchId: 'demo',
+    ownerId: 'demo',
+    inningsNumber: 1,
+    ballId: 'b3',
+    overDisplay: '14.1',
+    ballLabel: '0',
+    eventType: 'dot',
+    text: 'Tight probing line outside off stump, defended solidly right onto the pitch without any fuss.',
+    createdAtMs: Date.now() - 90000,
+  },
+];
+
 interface AICommentaryPanelProps {
   match: CricketMatch;
   innings: InningsData;
   allMatches: CricketMatch[];
   readOnly?: boolean;
+  isSharedView?: boolean;
+  isPartnerView?: boolean;
   canWrite?: boolean;
   onUndoBall?: () => void;
   onOpenSubscription?: () => void;
@@ -256,16 +299,22 @@ export function AICommentaryPanel({
   innings,
   allMatches,
   readOnly = false,
+  isSharedView = false,
+  isPartnerView = false,
   canWrite = false,
   onUndoBall,
   onOpenSubscription,
 }: AICommentaryPanelProps) {
-  const { isPro, isAdmin } = useSubscriptionAccess();
+  const { user, isPro } = useSubscriptionAccess();
   const isCloudMatch = match.ownerId !== 'local' && Boolean(match.ownerId);
+  const isSpectatorView = !isPartnerView && Boolean(readOnly || isSharedView);
+  const isMatchAiEnabled = Boolean(match.aiEnabled);
+  const canReadCloudCommentary = isPro || (isSpectatorView && isMatchAiEnabled);
+  const markedAiMatchRef = useRef<Set<string>>(new Set());
   const inningsNumber: InningsNumber = innings.inningsNumber ?? match.currentInnings;
 
   const [entries, setEntries] = useState<CommentaryEntry[]>(() =>
-    isCloudMatch ? [] : loadLocalCommentary(match.id)
+    !isCloudMatch && isPro ? loadLocalCommentary(match.id) : []
   );
   const [autoEnabled, setAutoEnabled] = useState<boolean>(() => {
     try {
@@ -333,14 +382,30 @@ export function AICommentaryPanel({
     };
   }, [langMenuOpen]);
 
-  // Subscribe to saved commentary (Firestore for cloud matches, localStorage for guests)
+  // Sync AI-enabled broadcast flag onto matches owned by a Pro/Admin scorer
+  useEffect(() => {
+    if (!isCloudMatch || !isPro || !user || readOnly || !canWrite) return;
+    if (match.ownerId !== user.uid || match.aiEnabled === true) return;
+    if (markedAiMatchRef.current.has(match.id)) return;
+    markedAiMatchRef.current.add(match.id);
+    void setMatchAiEnabledInFirestore(match.id, true).catch(() => {
+      markedAiMatchRef.current.delete(match.id);
+    });
+  }, [isCloudMatch, isPro, user, readOnly, canWrite, match.id, match.ownerId, match.aiEnabled]);
+
+  // Subscribe to saved commentary for Pro/Admin users OR non-partner spectators on a Pro-enabled shared match
   useEffect(() => {
     setErrorState(null);
     setPendingEntryIds([]);
     inFlightSetRef.current.clear();
 
     if (!isCloudMatch) {
-      setEntries(loadLocalCommentary(match.id));
+      setEntries(isPro ? loadLocalCommentary(match.id) : []);
+      return;
+    }
+
+    if (!canReadCloudCommentary) {
+      setEntries([]);
       return;
     }
 
@@ -357,7 +422,7 @@ export function AICommentaryPanel({
     return () => {
       unsubscribe();
     };
-  }, [match.id, isCloudMatch]);
+  }, [match.id, isCloudMatch, isPro, canReadCloudCommentary]);
 
   const requestCommentaryForBall = useCallback(
     async (
@@ -577,6 +642,8 @@ export function AICommentaryPanel({
     return items;
   }, [overSummaries, inningsEntries, inningsNumber]);
 
+  const canViewCommentary =
+    isPro || (isSpectatorView && (isMatchAiEnabled || entries.length > 0));
   const visibleItems = showAll ? feedItems : feedItems.slice(0, INITIAL_VISIBLE_ITEMS);
   const isGenerating = pendingEntryIds.length > 0;
   const hasMore = feedItems.length > INITIAL_VISIBLE_ITEMS;
@@ -703,71 +770,88 @@ export function AICommentaryPanel({
         </div>
       </div>
 
-      <div className="bg-white dark:bg-[#0D2144] divide-y divide-slate-100 dark:divide-slate-800/80">
-        {errorState && (
-          <div
-            role="alert"
-            className="px-4 sm:px-5 py-3 flex items-start justify-between gap-3 bg-red-50/80 dark:bg-red-950/35 text-xs text-red-800 dark:text-red-200"
-          >
-            <div className="flex items-start gap-2 min-w-0">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
-              <p className="leading-relaxed">{errorState.message}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                void requestCommentaryForBall(
-                  errorState.snapshotMatch,
-                  errorState.snapshotInnings,
-                  errorState.inningsNumber,
-                  errorState.ball
-                )
-              }
-              disabled={isGenerating}
-              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white dark:bg-red-900/50 border border-red-200 dark:border-red-700 text-red-800 dark:text-red-100 font-semibold text-[11px] hover:bg-red-100 dark:hover:bg-red-900/80 disabled:opacity-60 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-            >
-              <RotateCw className="w-3 h-3" />
-              <span>Retry</span>
-            </button>
-          </div>
-        )}
-
-        {isGenerating && feedItems.length === 0 && (
-          <div className="px-4 sm:px-5 py-4 text-xs sm:text-sm text-slate-500 dark:text-slate-300 flex items-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-blue-600 dark:text-sky-400 shrink-0" />
-            <span>Writing live commentary...</span>
-          </div>
-        )}
-
-        {!isGenerating && feedItems.length === 0 && !errorState && (
-          <div className="px-4 sm:px-5 py-4 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            {!isPro && !readOnly && canWrite ? (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <p className="font-semibold text-slate-800 dark:text-slate-200">
-                    Live AI Commentary is a Pavilion Pro feature.
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Upgrade to Pro to hear lively ball-by-ball banter across 24 languages. End-of-over summaries will still appear automatically.
-                  </p>
+      <div className="relative overflow-hidden bg-white dark:bg-[#0D2144] min-h-[220px]">
+        {/* Underneath content: blurred when !canViewCommentary */}
+        <div
+          className={`divide-y divide-slate-100 dark:divide-slate-800/80 transition-all duration-500 ${
+            !canViewCommentary ? 'filter blur-md select-none pointer-events-none opacity-60' : ''
+          }`}
+        >
+          {!canViewCommentary && feedItems.length === 0 ? (
+            DEMO_BLUR_COMMENTARY_ENTRIES.map((entry) => (
+              <article
+                key={entry.id}
+                className="p-3.5 sm:px-5 sm:py-3.5 flex items-start gap-3 text-xs bg-white dark:bg-[#0D2144]"
+              >
+                <div className="flex flex-col items-start gap-1 shrink-0 font-mono text-[11px] tabular-nums">
+                  <span className="font-bold text-slate-800 dark:text-slate-100">
+                    {entry.overDisplay}
+                  </span>
+                  <span
+                    className={`inline-flex items-center justify-center min-w-[28px] h-6 px-1.5 rounded-full font-bold text-white ${
+                      entry.eventType === 'boundary'
+                        ? 'bg-blue-600'
+                        : entry.eventType === 'wicket'
+                          ? 'bg-red-700'
+                          : 'bg-slate-400'
+                    }`}
+                  >
+                    {entry.ballLabel}
+                  </span>
                 </div>
-                {onOpenSubscription && (
+                <p className="text-xs sm:text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">
+                  {entry.text}
+                </p>
+              </article>
+            ))
+          ) : (
+            <>
+              {errorState && (
+                <div
+                  role="alert"
+                  className="px-4 sm:px-5 py-3 flex items-start justify-between gap-3 bg-red-50/80 dark:bg-red-950/35 text-xs text-red-800 dark:text-red-200"
+                >
+                  <div className="flex items-start gap-2 min-w-0">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
+                    <p className="leading-relaxed">{errorState.message}</p>
+                  </div>
                   <button
                     type="button"
-                    onClick={onOpenSubscription}
-                    className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 text-slate-950 font-bold text-xs whitespace-nowrap shrink-0 self-start sm:self-auto shadow-xs transition-transform active:scale-95"
+                    onClick={() =>
+                      void requestCommentaryForBall(
+                        errorState.snapshotMatch,
+                        errorState.snapshotInnings,
+                        errorState.inningsNumber,
+                        errorState.ball
+                      )
+                    }
+                    disabled={isGenerating}
+                    className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white dark:bg-red-900/50 border border-red-200 dark:border-red-700 text-red-800 dark:text-red-100 font-semibold text-[11px] hover:bg-red-100 dark:hover:bg-red-900/80 disabled:opacity-60 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
                   >
-                    Unlock Pro — ₹149/mo
+                    <RotateCw className="w-3 h-3" />
+                    <span>Retry</span>
                   </button>
-                )}
-              </div>
-            ) : autoEnabled ? (
-              'Bowl the next delivery for playful live commentary—stats jump in only on milestones, tense moments, and fun quirks.'
-            ) : (
-              'Auto commentary is paused. Turn Auto On to generate commentary after each delivery.'
-            )}
-          </div>
-        )}
+                </div>
+              )}
+
+              {isGenerating && feedItems.length === 0 && (
+                <div className="px-4 sm:px-5 py-4 text-xs sm:text-sm text-slate-500 dark:text-slate-300 flex items-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin text-blue-600 dark:text-sky-400 shrink-0" />
+                  <span>Writing live commentary...</span>
+                </div>
+              )}
+
+              {!isGenerating && feedItems.length === 0 && !errorState && (
+                <div className="px-4 sm:px-5 py-4 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                  {isSpectatorView
+                    ? 'Waiting for the scorer’s next delivery — live AI commentary will appear here automatically.'
+                    : autoEnabled
+                      ? 'Bowl the next delivery for playful live commentary—stats jump in only on milestones, tense moments, and fun quirks.'
+                      : 'Auto commentary is paused. Turn Auto On to generate commentary after each delivery.'}
+                </div>
+              )}
+            </>
+          )}
 
         {visibleItems.map((item, idx) => {
           if (item.kind === 'over-summary') {
@@ -925,7 +1009,7 @@ export function AICommentaryPanel({
           );
         })}
 
-        {hasMore && (
+        {hasMore && canViewCommentary && (
           <div className="px-4 sm:px-5 py-2 flex justify-center bg-slate-50/70 dark:bg-[#0A1735]/40">
             <button
               type="button"
@@ -947,6 +1031,48 @@ export function AICommentaryPanel({
           </div>
         )}
       </div>
-    </section>
-  );
+
+      {/* Big "Subscribe to Unlock" Division overlay when user lacks Pro */}
+      {!canViewCommentary && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/20 dark:bg-slate-950/40 backdrop-blur-xs">
+          <div className="max-w-md w-full bg-white/95 dark:bg-[#0A1735]/95 backdrop-blur-md border-2 border-amber-400 dark:border-amber-500/70 rounded-2xl shadow-2xl p-6 sm:p-7 text-center space-y-4 my-auto">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-500 text-slate-950 flex items-center justify-center mx-auto shadow-md">
+              <Lock className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 font-extrabold text-[10px] sm:text-[11px] uppercase tracking-wider">
+                <Sparkles className="w-3.5 h-3.5" />
+                Pavilion Pro Feature
+              </span>
+              <h3 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0A1D3D] dark:text-white tracking-tight">
+                Subscribe to Unlock
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-sm mx-auto">
+                {isPartnerView
+                  ? 'Partner co-scoring is free, while AI Live Commentary requires your own Pavilion Pro subscription (even when the match host has Pro).'
+                  : isSpectatorView
+                    ? 'Live AI commentary isn’t enabled on this shared match yet. Subscribe to Pavilion Pro to unlock 24-language AI commentary on all matches you score.'
+                    : 'Live AI ball-by-ball commentary banter across 24 languages (English, Hinglish + 22 Indian regional languages).'}
+              </p>
+            </div>
+
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={onOpenSubscription}
+                className="w-full py-3 px-6 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-extrabold text-sm shadow-lg transition-transform active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Crown className="w-4 h-4 text-slate-950" />
+                <span>Subscribe to Unlock — ₹149</span>
+              </button>
+              <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                No auto-debit · AI MVP Ratings included
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  </section>
+);
 }

@@ -37,6 +37,7 @@ import { ShareMatchModal } from './components/ShareMatchModal';
 import { SubscriptionModal } from './components/SubscriptionModal';
 import { AppSection, TopNav } from './components/TopNav';
 import { auth, googleProvider } from './services/firebase';
+import { useSubscriptionAccess } from './utils/admin';
 import {
   backfillOwnerMatchesVisibility,
   createMatchInFirestore,
@@ -189,6 +190,7 @@ export default function App() {
   }, []);
 
   const [user, setUser] = useState<User | null>(null);
+  const { isPro } = useSubscriptionAccess();
   const [authReady, setAuthReady] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('login');
@@ -1138,7 +1140,9 @@ export default function App() {
   };
 
   const handleStartMatch = (config: NewMatchConfig) => {
-    const newMatch = createNewMatch(config, user?.uid || 'local');
+    const baseMatch = createNewMatch(config, user?.uid || 'local');
+    const newMatch: CricketMatch =
+      user && isPro ? { ...baseMatch, aiEnabled: true } : baseMatch;
     setSyncNotice(null);
     setCompletionModalOpen(false);
     setDayCompletedModalOpen(false);
@@ -1719,6 +1723,19 @@ export default function App() {
       activeLiveMatch.ownerId !== 'local' &&
       activeLiveMatch.ownerId !== user.uid
   );
+  const isPartnerArchivedMatch = Boolean(
+    viewingArchivedMatch &&
+      user &&
+      viewingArchivedMatch.ownerId !== 'local' &&
+      viewingArchivedMatch.ownerId !== user.uid
+  );
+  const isSpectatorPartner = Boolean(
+    spectatorMatch &&
+      user &&
+      spectatorMatch.ownerId !== 'local' &&
+      spectatorMatch.ownerId !== user.uid &&
+      partnerships.some((p) => p.memberIds.includes(spectatorMatch.ownerId))
+  );
   const isSpectatorMode = Boolean(spectatorMatchId);
 
   const shareableMap = new Map<string, CricketMatch>();
@@ -2050,6 +2067,8 @@ export default function App() {
                             <LiveScoreTab
                               match={spectatorMatch}
                               readOnly
+                              isSharedView={!isSpectatorPartner}
+                              isPartnerView={isSpectatorPartner}
                               onViewScorecard={() => switchSpectatorTab('scorecard')}
                               onOpenSubscription={handleOpenSubscription}
                             />
@@ -2095,6 +2114,8 @@ export default function App() {
                               key={spectatorMatch.id}
                               match={spectatorMatch}
                               readOnly
+                              isSharedView={!isSpectatorPartner}
+                              isPartnerView={isSpectatorPartner}
                               onOpenSubscription={handleOpenSubscription}
                             />
                           </motion.div>
@@ -2460,6 +2481,9 @@ export default function App() {
                             <MvpTab
                               key={viewingArchivedMatch.id}
                               match={viewingArchivedMatch}
+                              readOnly={isPartnerArchivedMatch}
+                              isSharedView={false}
+                              isPartnerView={isPartnerArchivedMatch}
                               onOpenSubscription={handleOpenSubscription}
                             />
                           </motion.div>
@@ -3161,6 +3185,8 @@ export default function App() {
                           <LiveScoreTab
                             match={activeLiveMatch}
                             matches={shareableMatches}
+                            isSharedView={false}
+                            isPartnerView={isPartnerActiveMatch}
                             onRecordBall={handleRecordBall}
                             onUndoBall={handleUndoBall}
                             onSwapStrike={handleSwapStrike}
@@ -3225,6 +3251,8 @@ export default function App() {
                           <MvpTab
                             key={activeLiveMatch.id}
                             match={activeLiveMatch}
+                            isSharedView={false}
+                            isPartnerView={isPartnerActiveMatch}
                             onOpenSubscription={handleOpenSubscription}
                           />
                         </motion.div>

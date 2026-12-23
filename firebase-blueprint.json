@@ -205,6 +205,10 @@
           "type": "boolean",
           "description": "Whether the match is publicly readable in spectator read-only mode via a direct match link."
         },
+        "aiEnabled": {
+          "type": "boolean",
+          "description": "Whether Pavilion Pro AI features are broadcast-unlocked on this match by its owner."
+        },
         "visibility": {
           "type": "string",
           "enum": ["public", "private"],
@@ -500,6 +504,75 @@
         "createdAtMs",
         "createdAt"
       ]
+    },
+    "MvpAnalysisSnapshot": {
+      "title": "MvpAnalysisSnapshot",
+      "description": "AI-generated Match MVP evaluation and player ratings snapshot synced to a match subcollection.",
+      "type": "object",
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent match document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the match owner."
+        },
+        "mvpKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Identifier key of the selected Match MVP."
+        },
+        "mvpName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the selected Match MVP."
+        },
+        "mvpReason": {
+          "type": "string",
+          "maxLength": 360,
+          "description": "Concise AI summary explaining why the top player earned MVP."
+        },
+        "signature": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Scoreboard state signature matching the evaluated stats."
+        },
+        "ratings": {
+          "type": "array",
+          "items": { "type": "object" },
+          "description": "Bounded list (1 to 44) of AI player ratings and short verdicts."
+        },
+        "generatedAtMs": {
+          "type": "integer",
+          "description": "Epoch timestamp in milliseconds when the AI MVP evaluation completed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the MVP snapshot was saved."
+        }
+      },
+      "required": [
+        "matchId",
+        "ownerId",
+        "mvpKey",
+        "mvpName",
+        "mvpReason",
+        "signature",
+        "ratings",
+        "generatedAtMs",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -514,6 +587,10 @@
     "/matches/{matchId}/commentary/{entryId}": {
       "schema": { "$ref": "#/entities/CommentaryEntry" },
       "description": "Ball-by-ball analytical AI commentary lines for a match."
+    },
+    "/matches/{matchId}/ai/{docId}": {
+      "schema": { "$ref": "#/entities/MvpAnalysisSnapshot" },
+      "description": "Synced AI Match MVP evaluations readable by authorized spectators and partners."
     },
     "/rivalries/{rivalryId}": {
       "schema": { "$ref": "#/entities/Rivalry" },

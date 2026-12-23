@@ -6,6 +6,38 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email_verified == true;
     }
 
+    function isAdminUser() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && 'email' in request.auth.token
+        && request.auth.token.email == 'dhruval.kharshikar1@gmail.com';
+    }
+
+    function hasActiveProSubscriptionDoc(uid) {
+      let userDoc = get(/databases/$(database)/documents/users/$(uid));
+      return userDoc != null
+        && userDoc.data != null
+        && 'subscription' in userDoc.data
+        && userDoc.data.subscription is map
+        && 'plan' in userDoc.data.subscription
+        && userDoc.data.subscription.plan == 'pro'
+        && 'status' in userDoc.data.subscription
+        && userDoc.data.subscription.status == 'active'
+        && 'paymentId' in userDoc.data.subscription
+        && userDoc.data.subscription.paymentId is string
+        && userDoc.data.subscription.paymentId.size() >= 1
+        && 'proof' in userDoc.data.subscription
+        && userDoc.data.subscription.proof is string
+        && userDoc.data.subscription.proof.size() == 64
+        && 'validUntilMs' in userDoc.data.subscription
+        && userDoc.data.subscription.validUntilMs is int
+        && userDoc.data.subscription.validUntilMs > request.time.toMillis();
+    }
+
+    function hasProAiAccess() {
+      return signedIn() && (isAdminUser() || hasActiveProSubscriptionDoc(request.auth.uid));
+    }
+
     function validId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128
         && id.matches('^[a-zA-Z0-9_\\-]+$');
@@ -15,11 +47,15 @@ service cloud.firestore {
       return uidA < uidB ? uidA + '_' + uidB : uidB + '_' + uidA;
     }
 
+    function partnershipExists(uid, ownerId) {
+      return exists(/databases/$(database)/documents/partnerships/$(partnershipId(uid, ownerId)));
+    }
+
     function isPartnerOf(ownerId) {
       return signedIn()
         && ownerId is string
         && ownerId != request.auth.uid
-        && exists(/databases/$(database)/documents/partnerships/$(partnershipId(request.auth.uid, ownerId)));
+        && partnershipExists(request.auth.uid, ownerId);
     }
 
     function isPublicMatch(data) {
@@ -28,6 +64,23 @@ service cloud.firestore {
 
     function isValidVisibility(data) {
       return !('visibility' in data) || data.visibility in ['public', 'private'];
+    }
+
+    function isValidAiEnabledCreate(data) {
+      return !('aiEnabled' in data)
+        || (data.aiEnabled is bool && (data.aiEnabled == false || hasProAiAccess()));
+    }
+
+    function isValidAiEnabledUpdate(newData, oldData) {
+      return !('aiEnabled' in newData)
+        || (
+          newData.aiEnabled is bool
+          && (
+            newData.aiEnabled == false
+            || ('aiEnabled' in oldData && newData.aiEnabled == oldData.aiEnabled)
+            || hasProAiAccess()
+          )
+        );
     }
 
     match /users/{userId} {
@@ -81,18 +134,20 @@ service cloud.firestore {
         && isValidOutcome(request.resource.data)
         && isValidTeamCounts(request.resource.data)
         && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool)
+        && isValidAiEnabledCreate(request.resource.data)
         && isValidVisibility(request.resource.data);
 
       allow update: if signedIn() && validId(matchId)
         && request.resource.data.ownerId == resource.data.ownerId
         && request.resource.data.createdAt == resource.data.createdAt
         && isValidVisibility(request.resource.data)
+        && isValidAiEnabledUpdate(request.resource.data, resource.data)
         && (
-          // Tier 1A: Match Owner toggling visibility/sharing only (preserves updatedAt)
+          // Tier 1A: Match Owner toggling visibility/sharing/aiEnabled only (preserves updatedAt)
           (
             resource.data.ownerId == request.auth.uid
             && request.resource.data.updatedAt == resource.data.updatedAt
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isShared', 'visibility'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isShared', 'visibility', 'aiEnabled'])
             && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool)
           )
           // Tier 1B: Match Owner updating active match scoring/metadata (requires server timestamp)
@@ -110,15 +165,15 @@ service cloud.firestore {
             && isValidTeamCounts(request.resource.data)
             && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool)
           )
-          // Tier 1C: Match Owner toggling visibility/sharing on completed match with server timestamp
+          // Tier 1C: Match Owner toggling visibility/sharing/aiEnabled on completed match with server timestamp
           || (
             resource.data.ownerId == request.auth.uid
             && resource.data.status == 'completed'
             && request.resource.data.updatedAt == request.time
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isShared', 'visibility', 'updatedAt'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isShared', 'visibility', 'aiEnabled', 'updatedAt'])
             && (!('isShared' in request.resource.data) || request.resource.data.isShared is bool)
           )
-          // Tier 2: Verified Active Partner co-scoring a public live match
+          // Tier 2: Verified Active Partner co-scoring a public live match (free for all partners)
           || (
             isPartnerOf(resource.data.ownerId)
             && isPublicMatch(resource.data)
@@ -189,18 +244,35 @@ service cloud.firestore {
           && data.createdAtMs is int && data.createdAtMs >= 0;
       }
 
-      function canReadMatchCommentary(parentMatchId) {
+      // Only non-owner, non-partner spectators may view a Pro scorer's shared match AI data for free
+      function isSpectatorOfProSharedMatch(data) {
+        return data.isShared == true
+          && isPublicMatch(data)
+          && 'aiEnabled' in data
+          && data.aiEnabled == true
+          && (!signedIn() || (data.ownerId != request.auth.uid && !isPartnerOf(data.ownerId)));
+      }
+
+      function canReadMatchAiData(parentMatchId) {
         let parentDoc = get(/databases/$(database)/documents/matches/$(parentMatchId));
-        return parentDoc != null && parentDoc.data != null && (
-          (signedIn() && parentDoc.data.ownerId == request.auth.uid)
-          || (isPublicMatch(parentDoc.data) && isPartnerOf(parentDoc.data.ownerId))
-          || (parentDoc.data.isShared == true && isPublicMatch(parentDoc.data))
-        );
+        return parentDoc != null
+          && parentDoc.data != null
+          && (
+            (
+              hasProAiAccess()
+              && (
+                parentDoc.data.ownerId == request.auth.uid
+                || (isPublicMatch(parentDoc.data) && isPartnerOf(parentDoc.data.ownerId))
+              )
+            )
+            || isSpectatorOfProSharedMatch(parentDoc.data)
+          );
       }
 
       function canCreateMatchCommentary(parentMatchId) {
         let parentDoc = get(/databases/$(database)/documents/matches/$(parentMatchId));
-        return parentDoc != null
+        return hasProAiAccess()
+          && parentDoc != null
           && parentDoc.data != null
           && parentDoc.data.status != 'completed'
           && (parentDoc.data.ownerId == request.auth.uid || (isPublicMatch(parentDoc.data) && isPartnerOf(parentDoc.data.ownerId)))
@@ -217,11 +289,62 @@ service cloud.firestore {
       }
 
       match /commentary/{entryId} {
-        allow get: if validId(matchId) && validId(entryId) && canReadMatchCommentary(matchId);
-        allow list: if validId(matchId) && canReadMatchCommentary(matchId);
+        allow get: if validId(matchId) && validId(entryId) && canReadMatchAiData(matchId);
+        allow list: if validId(matchId) && canReadMatchAiData(matchId);
         allow create: if signedIn() && validId(matchId) && validId(entryId) && canCreateMatchCommentary(matchId);
         allow update: if false;
         allow delete: if signedIn() && validId(matchId) && validId(entryId) && canDeleteMatchCommentary(matchId);
+      }
+
+      function isValidMvpSnapshot(data, parentMatchId, parentOwnerId) {
+        return data.keys().hasAll([
+            'matchId',
+            'ownerId',
+            'mvpKey',
+            'mvpName',
+            'mvpReason',
+            'signature',
+            'ratings',
+            'generatedAtMs',
+            'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'matchId',
+            'ownerId',
+            'mvpKey',
+            'mvpName',
+            'mvpReason',
+            'signature',
+            'ratings',
+            'generatedAtMs',
+            'updatedAt'
+          ])
+          && data.matchId is string && data.matchId == parentMatchId && validId(data.matchId)
+          && data.ownerId is string && data.ownerId == parentOwnerId && validId(data.ownerId)
+          && data.mvpKey is string && data.mvpKey.size() >= 1 && data.mvpKey.size() <= 120
+          && data.mvpName is string && data.mvpName.size() >= 1 && data.mvpName.size() <= 80
+          && data.mvpReason is string && data.mvpReason.size() <= 360
+          && data.signature is string && data.signature.size() >= 1 && data.signature.size() <= 200
+          && data.ratings is list && data.ratings.size() >= 1 && data.ratings.size() <= 44
+          && data.ratings[0] is map
+          && data.generatedAtMs is int && data.generatedAtMs >= 0;
+      }
+
+      function canWriteMatchMvp(parentMatchId) {
+        let parentDoc = get(/databases/$(database)/documents/matches/$(parentMatchId));
+        return hasProAiAccess()
+          && parentDoc != null
+          && parentDoc.data != null
+          && (parentDoc.data.ownerId == request.auth.uid || (parentDoc.data.status != 'completed' && isPublicMatch(parentDoc.data) && isPartnerOf(parentDoc.data.ownerId)))
+          && isValidMvpSnapshot(request.resource.data, parentMatchId, parentDoc.data.ownerId)
+          && request.resource.data.updatedAt == request.time;
+      }
+
+      match /ai/{docId} {
+        allow get: if validId(matchId) && docId == 'mvp' && canReadMatchAiData(matchId);
+        allow list: if false;
+        allow create, update: if signedIn() && validId(matchId) && docId == 'mvp' && canWriteMatchMvp(matchId);
+        allow delete: if signedIn() && validId(matchId) && docId == 'mvp' && canDeleteMatchCommentary(matchId);
       }
     }
 

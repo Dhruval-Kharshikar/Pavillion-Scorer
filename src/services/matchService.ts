@@ -111,6 +111,7 @@ const REQUIRED_MATCH_KEYS = [
 const ALLOWED_MATCH_KEYS = new Set<string>([
   ...REQUIRED_MATCH_KEYS,
   'isShared',
+  'aiEnabled',
   'visibility',
   'teamAPlayerCount',
   'teamBPlayerCount',
@@ -228,6 +229,9 @@ function hasLegacySchemaDrift(d: Record<string, unknown>): boolean {
     return true;
   }
   if ('isShared' in d && typeof d.isShared !== 'boolean') {
+    return true;
+  }
+  if ('aiEnabled' in d && typeof d.aiEnabled !== 'boolean') {
     return true;
   }
   if ('visibility' in d && d.visibility !== 'public' && d.visibility !== 'private') {
@@ -547,6 +551,7 @@ export async function createMatchInFirestore(
     innings1: sanitizeInnings(match.innings1),
     innings2: match.innings2 ? sanitizeInnings(match.innings2) : null,
     isShared: Boolean(match.isShared),
+    ...(match.aiEnabled !== undefined ? { aiEnabled: Boolean(match.aiEnabled) } : {}),
     visibility: match.visibility === 'private' ? 'private' : 'public',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -613,6 +618,20 @@ export async function setMatchVisibilityInFirestore(
   try {
     await updateDoc(doc(db, 'matches', matchId), {
       visibility: visibility === 'private' ? 'private' : 'public',
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function setMatchAiEnabledInFirestore(
+  matchId: string,
+  aiEnabled: boolean
+): Promise<void> {
+  const path = `matches/${matchId}`;
+  try {
+    await updateDoc(doc(db, 'matches', matchId), {
+      aiEnabled: Boolean(aiEnabled),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -872,6 +891,7 @@ function mapDocToMatch(
     innings1,
     innings2,
     isShared: Boolean(d.isShared),
+    ...(typeof d.aiEnabled === 'boolean' ? { aiEnabled: d.aiEnabled } : {}),
     visibility: d.visibility === 'private' ? 'private' : 'public',
     createdAtMs: timestampToMs(d.createdAt),
     updatedAtMs: timestampToMs(d.updatedAt),

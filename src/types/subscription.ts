@@ -9,6 +9,8 @@ export interface UserSubscription {
   validUntilMs?: number;
   subscribedAtMs?: number;
   orderId?: string;
+  paymentId?: string;
+  proof?: string;
 }
 
 export interface PricingPlanConfig {
@@ -17,8 +19,6 @@ export interface PricingPlanConfig {
   tagline: string;
   priceMonthlyINR: number;
   priceYearlyINR: number;
-  priceMonthlyUSD: number;
-  priceYearlyUSD: number;
   features: string[];
 }
 
@@ -28,8 +28,6 @@ export const PRO_PLAN_CONFIG: PricingPlanConfig = {
   tagline: 'AI Live Commentary & AI MVP Analysis for serious cricket scorers and clubs.',
   priceMonthlyINR: 149,
   priceYearlyINR: 1199,
-  priceMonthlyUSD: 2.99,
-  priceYearlyUSD: 24.99,
   features: [
     'AI Live Commentary in 24 languages (English, Hinglish + 22 Indian regional languages)',
     'AI Match MVP Spotlight with in-depth player impact verdicts',

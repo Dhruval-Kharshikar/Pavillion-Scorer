@@ -8,6 +8,11 @@ import {
   handleMvpRequest,
   sanitizeErrorSnippet,
 } from './api/_aiHandlers.ts';
+import {
+  handleCreateRazorpayOrder,
+  handleVerifyRazorpayPayment,
+  sanitizePaymentError,
+} from './api/_razorpayHandlers.ts';
 
 const PORT = 3000;
 
@@ -38,6 +43,32 @@ async function startServer() {
       console.error('[/api/mvp] Unexpected handler error:', snippet);
       res.status(500).json({
         error: `MVP endpoint error (500${snippet ? `: ${snippet}` : ''}).`,
+      });
+    }
+  });
+
+  app.post('/api/razorpay/create-order', async (req: Request, res: Response) => {
+    try {
+      const result = await handleCreateRazorpayOrder(req.body, req.headers.authorization);
+      res.status(result.status).json(result.json);
+    } catch (err) {
+      const snippet = sanitizePaymentError(err instanceof Error ? err.message : String(err));
+      console.error('[/api/razorpay/create-order] Unexpected handler error:', snippet);
+      res.status(500).json({
+        error: `Order creation error (500${snippet ? `: ${snippet}` : ''}).`,
+      });
+    }
+  });
+
+  app.post('/api/razorpay/verify-payment', async (req: Request, res: Response) => {
+    try {
+      const result = await handleVerifyRazorpayPayment(req.body, req.headers.authorization);
+      res.status(result.status).json(result.json);
+    } catch (err) {
+      const snippet = sanitizePaymentError(err instanceof Error ? err.message : String(err));
+      console.error('[/api/razorpay/verify-payment] Unexpected handler error:', snippet);
+      res.status(500).json({
+        error: `Payment verification error (500${snippet ? `: ${snippet}` : ''}).`,
       });
     }
   });

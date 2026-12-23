@@ -3,13 +3,14 @@ import {
   Check,
   Crown,
   Loader2,
+  ShieldCheck,
   Sparkles,
   X,
   Zap,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { BillingCycle, PRO_PLAN_CONFIG } from '../types/subscription';
-import { activateProSubscription, cancelProSubscription } from '../services/subscriptionService';
+import { CheckoutCancelledError, startRazorpayProCheckout } from '../services/razorpayCheckout';
 import { useSubscriptionAccess } from '../utils/admin';
 
 interface SubscriptionModalProps {
@@ -27,7 +28,6 @@ export function SubscriptionModal({
 }: SubscriptionModalProps) {
   const { user, isAdmin, isPro, subscription } = useSubscriptionAccess();
   const [cycle, setCycle] = useState<BillingCycle>('monthly');
-  const [currency, setCurrency] = useState<'INR' | 'USD'>('INR');
   const [loading, setLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -35,17 +35,13 @@ export function SubscriptionModal({
   if (!isOpen) return null;
 
   const price =
-    currency === 'INR'
-      ? cycle === 'monthly'
-        ? `₹${PRO_PLAN_CONFIG.priceMonthlyINR}`
-        : `₹${PRO_PLAN_CONFIG.priceYearlyINR}`
-      : cycle === 'monthly'
-        ? `$${PRO_PLAN_CONFIG.priceMonthlyUSD}`
-        : `$${PRO_PLAN_CONFIG.priceYearlyUSD}`;
+    cycle === 'monthly'
+      ? `₹${PRO_PLAN_CONFIG.priceMonthlyINR}`
+      : `₹${PRO_PLAN_CONFIG.priceYearlyINR}`;
 
-  const periodLabel = cycle === 'monthly' ? '/ month' : '/ year';
+  const periodLabel = cycle === 'monthly' ? '/ 30 days' : '/ 1 year';
 
-  const handleSubscribe = async () => {
+  const handlePayWithRazorpay = async () => {
     if (!user) {
       onClose();
       onOpenAuth('login');
@@ -62,31 +58,22 @@ export function SubscriptionModal({
     setSuccessMessage(null);
 
     try {
-      const orderId = `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      await activateProSubscription(user.uid, cycle, orderId);
+      const updated = await startRazorpayProCheckout(cycle, user.uid);
+      const validUntilStr = updated.validUntilMs
+        ? new Date(updated.validUntilMs).toLocaleDateString()
+        : '';
       setSuccessMessage(
-        `🎉 Welcome to Pavilion Pro! Your ${cycle} AI access plan is now active.`
+        `Pavilion Pro unlocked! Your pass is active${validUntilStr ? ` until ${validUntilStr}` : ''}.`
       );
     } catch (err) {
+      if (err instanceof CheckoutCancelledError) {
+        return;
+      }
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : 'Unable to activate subscription right now. Please try again.'
+          : 'Unable to complete Razorpay checkout right now. Please try again.'
       );
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleCancel = async () => {
-    if (!user) return;
-    setLoading(true);
-    setErrorMessage(null);
-    try {
-      await cancelProSubscription(user.uid);
-      setSuccessMessage('Your subscription has been canceled. Pro access will end at period close.');
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Unable to cancel subscription.');
     } finally {
       setLoading(false);
     }
@@ -123,7 +110,7 @@ export function SubscriptionModal({
               </div>
               <div className="min-w-0">
                 <h2 id="pricing-modal-title" className="font-display text-base sm:text-lg font-bold leading-tight">
-                  Pavilion Pro — AI Access Plan
+                  Pavilion Pro — AI Access Pass
                 </h2>
                 <p className="text-xs text-blue-100 truncate">
                   Live AI Commentary in 24 languages &amp; AI MVP Analysis
@@ -161,7 +148,7 @@ export function SubscriptionModal({
 
             {/* Active Subscription Banner */}
             {!isAdmin && isPro && (
-              <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700/60 text-xs text-emerald-900 dark:text-emerald-200 flex items-center justify-between gap-2">
+              <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700/60 text-xs text-emerald-900 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <div>
@@ -173,18 +160,13 @@ export function SubscriptionModal({
                     )}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleCancel}
-                  disabled={loading}
-                  className="text-[11px] font-semibold text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 underline"
-                >
-                  Cancel Plan
-                </button>
+                <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                  One-time pass (no auto-debit)
+                </span>
               </div>
             )}
 
-            {/* Billing cycle & currency switchers */}
+            {/* Billing pass switcher */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800 text-xs font-semibold">
                 <button
@@ -196,7 +178,7 @@ export function SubscriptionModal({
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                   }`}
                 >
-                  Monthly
+                  30-Day Pass
                 </button>
                 <button
                   type="button"
@@ -207,36 +189,16 @@ export function SubscriptionModal({
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                   }`}
                 >
-                  <span>Yearly</span>
+                  <span>1-Year Pass</span>
                   <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">
                     Save 33%
                   </span>
                 </button>
               </div>
 
-              <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800 text-xs font-medium">
-                <button
-                  type="button"
-                  onClick={() => setCurrency('INR')}
-                  className={`px-2.5 py-1 rounded-lg transition-colors ${
-                    currency === 'INR'
-                      ? 'bg-white dark:bg-slate-800 text-blue-700 dark:text-sky-300 font-bold shadow-xs'
-                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
-                  }`}
-                >
-                  ₹ INR
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCurrency('USD')}
-                  className={`px-2.5 py-1 rounded-lg transition-colors ${
-                    currency === 'USD'
-                      ? 'bg-white dark:bg-slate-800 text-blue-700 dark:text-sky-300 font-bold shadow-xs'
-                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
-                  }`}
-                >
-                  $ USD
-                </button>
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>UPI · Cards · Netbanking</span>
               </div>
             </div>
 
@@ -255,7 +217,7 @@ export function SubscriptionModal({
                   </div>
                   <div className="mt-2 flex items-baseline gap-1">
                     <span className="font-display text-2xl font-extrabold text-[#0A1D3D] dark:text-white">
-                      {currency === 'INR' ? '₹0' : '$0'}
+                      ₹0
                     </span>
                     <span className="text-xs text-slate-500">always free</span>
                   </div>
@@ -346,42 +308,47 @@ export function SubscriptionModal({
                     </li>
                     <li className="flex items-center gap-2">
                       <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span>Fair-use cap: 1,500 deliveries / month</span>
+                      <span>No recurring auto-debit — extend anytime</span>
                     </li>
                   </ul>
                 </div>
 
-                <div className="pt-2">
+                <div className="pt-2 space-y-1.5">
                   <button
                     type="button"
-                    onClick={handleSubscribe}
-                    disabled={loading || isAdmin || isPro}
+                    onClick={handlePayWithRazorpay}
+                    disabled={loading || isAdmin}
                     className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-1.5 disabled:opacity-70 disabled:cursor-not-allowed"
                   >
                     {loading ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Activating...</span>
+                        <span>Opening Razorpay...</span>
                       </>
                     ) : isAdmin ? (
                       <>
                         <Crown className="w-3.5 h-3.5 text-amber-300" />
                         <span>Admin Access (Free)</span>
                       </>
+                    ) : !user ? (
+                      <span>Sign In to Pay &amp; Unlock</span>
                     ) : isPro ? (
                       <>
-                        <Check className="w-3.5 h-3.5 text-white" />
-                        <span>Plan Active</span>
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Extend Pro Pass ({price})</span>
                       </>
-                    ) : !user ? (
-                      <span>Sign In to Unlock Pro</span>
                     ) : (
                       <>
                         <Sparkles className="w-3.5 h-3.5" />
-                        <span>Upgrade to Pro ({price})</span>
+                        <span>Pay {price} via Razorpay</span>
                       </>
                     )}
                   </button>
+                  {!isAdmin && (
+                    <p className="text-[10px] text-center text-slate-500 dark:text-slate-400">
+                      Secured by Razorpay · Instant activation after payment
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -398,13 +365,13 @@ export function SubscriptionModal({
               </div>
             )}
 
-            {/* FAQ Note */}
+            {/* Footer Note */}
             <div className="pt-1 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-2">
-              <span>Cancel anytime with 1 tap</span>
+              <span>No auto-debit · One-time pass</span>
               <span>·</span>
-              <span>Instant activation</span>
+              <span>Verified server-side via Razorpay</span>
               <span>·</span>
-              <span>Local scoring is always 100% free</span>
+              <span>Scoring is always 100% free</span>
             </div>
           </div>
         </motion.div>

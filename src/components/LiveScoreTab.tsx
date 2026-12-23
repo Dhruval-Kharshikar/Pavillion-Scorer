@@ -46,6 +46,8 @@ interface LiveScoreTabProps {
   match: CricketMatch;
   matches?: CricketMatch[];
   readOnly?: boolean;
+  isSharedView?: boolean;
+  isPartnerView?: boolean;
   canWriteCommentary?: boolean;
   onRecordBall?: (input: RecordBallInput) => void;
   onUndoBall?: () => void;
@@ -321,6 +323,8 @@ export function LiveScoreTab({
   match,
   matches = [],
   readOnly = false,
+  isSharedView = false,
+  isPartnerView = false,
   canWriteCommentary,
   onRecordBall,
   onUndoBall,
@@ -2011,6 +2015,8 @@ export function LiveScoreTab({
               innings={innings}
               allMatches={matches}
               readOnly={readOnly}
+              isSharedView={Boolean(!isPartnerView && (isSharedView || readOnly))}
+              isPartnerView={isPartnerView}
               canWrite={canWriteCommentary ?? !readOnly}
               onUndoBall={onUndoBall}
               onOpenSubscription={onOpenSubscription}

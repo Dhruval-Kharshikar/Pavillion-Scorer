@@ -3,7 +3,9 @@ import {
   AlertCircle,
   ChevronDown,
   ChevronUp,
+  Crown,
   Loader2,
+  Lock,
   RotateCw,
   Sparkles,
   Trophy,
@@ -16,11 +18,15 @@ import {
   loadCachedMvpAnalysis,
   saveCachedMvpAnalysis,
 } from '../utils/mvpEngine';
+import { saveMatchMvpSnapshot, subscribeMatchMvpSnapshot } from '../services/mvpService';
+import { setMatchAiEnabledInFirestore } from '../services/matchService';
 import { getAuthorizedJsonHeaders, useSubscriptionAccess } from '../utils/admin';
 
 interface MvpTabProps {
   match: CricketMatch;
   readOnly?: boolean;
+  isSharedView?: boolean;
+  isPartnerView?: boolean;
   onOpenSubscription?: () => void;
 }
 
@@ -55,15 +61,27 @@ function formatFieldingSummary(row: MvpPlayerRow): string {
   return parts.length > 0 ? parts.join(' ') : '—';
 }
 
-export function MvpTab({ match, readOnly = false, onOpenSubscription }: MvpTabProps) {
-  const { isPro } = useSubscriptionAccess();
-  const canRunAi = !readOnly && isPro;
+export function MvpTab({
+  match,
+  readOnly = false,
+  isSharedView = false,
+  isPartnerView = false,
+  onOpenSubscription,
+}: MvpTabProps) {
+  const { user, isPro } = useSubscriptionAccess();
+  const isSpectatorView = !isPartnerView && Boolean(readOnly || isSharedView);
+  const isMatchAiEnabled = Boolean(match.aiEnabled);
+  const isCloudMatch = match.ownerId !== 'local' && Boolean(match.ownerId);
+  const canReadCloudMvp = isPro || (isSpectatorView && isMatchAiEnabled);
+  const canRunAi = isPro;
   const signature = useMemo(() => getMvpCacheSignature(match), [match]);
 
-  const [aiAnalysis, setAiAnalysis] = useState<MvpAnalysisResult | null>(() => {
+  const [localAnalysis, setLocalAnalysis] = useState<MvpAnalysisResult | null>(() => {
     const cached = loadCachedMvpAnalysis(match.id);
     return cached && cached.signature === getMvpCacheSignature(match) ? cached : null;
   });
+  const [cloudAnalysis, setCloudAnalysis] = useState<MvpAnalysisResult | null>(null);
+  const [cloudSnapshotReady, setCloudSnapshotReady] = useState<boolean>(() => !isCloudMatch);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
@@ -71,18 +89,63 @@ export function MvpTab({ match, readOnly = false, onOpenSubscription }: MvpTabPr
   const inFlightRef = useRef(false);
   const autoRequestedSigRef = useRef<string | null>(null);
 
-  // Sync cached analysis when switching matches
+  const matchingCloudAnalysis =
+    cloudAnalysis && cloudAnalysis.signature === signature ? cloudAnalysis : null;
+  const matchingLocalAnalysis =
+    localAnalysis && localAnalysis.signature === signature ? localAnalysis : null;
+  const aiAnalysis = isPro
+    ? matchingCloudAnalysis ?? matchingLocalAnalysis
+    : isSpectatorView && isMatchAiEnabled
+      ? matchingCloudAnalysis ?? cloudAnalysis
+      : null;
+
+  const canViewAiMvp =
+    isPro || (isSpectatorView && (isMatchAiEnabled || Boolean(cloudAnalysis)));
+
+  // Split-second clear peek on initial navigation when locked, then smoothly blur into lock state
+  const [isBlurred, setIsBlurred] = useState(false);
+
+  useEffect(() => {
+    if (!canViewAiMvp) {
+      const timer = setTimeout(() => {
+        setIsBlurred(true);
+      }, 750);
+      return () => clearTimeout(timer);
+    } else {
+      setIsBlurred(false);
+    }
+  }, [canViewAiMvp]);
+
+  // Subscribe to synced Firestore AI MVP snapshot for Pro/Admin users or non-partner spectators on a Pro match
+  useEffect(() => {
+    if (!isCloudMatch || !canReadCloudMvp) {
+      setCloudAnalysis(null);
+      setCloudSnapshotReady(true);
+      return;
+    }
+    setCloudSnapshotReady(false);
+    const unsub = subscribeMatchMvpSnapshot(
+      match.id,
+      (snapshot) => {
+        setCloudAnalysis(snapshot);
+        setCloudSnapshotReady(true);
+      },
+      () => {
+        setCloudSnapshotReady(true);
+      }
+    );
+    return () => unsub();
+  }, [match.id, isCloudMatch, canReadCloudMvp]);
+
+  // Sync local cached analysis when switching matches
   useEffect(() => {
     setError(null);
     setExpandedKey(null);
     const cached = loadCachedMvpAnalysis(match.id);
     if (cached && cached.signature === signature) {
-      setAiAnalysis(cached);
-    } else if (cached) {
-      // Keep stale AI analysis hidden once match stats meaningfully changed
-      setAiAnalysis(null);
+      setLocalAnalysis(cached);
     } else {
-      setAiAnalysis(null);
+      setLocalAnalysis(null);
     }
   }, [match.id, signature]);
 
@@ -155,7 +218,23 @@ export function MvpTab({ match, readOnly = false, onOpenSubscription }: MvpTabPr
         signature,
       };
       saveCachedMvpAnalysis(match.id, result);
-      setAiAnalysis(result);
+      setLocalAnalysis(result);
+
+      if (
+        isCloudMatch &&
+        user &&
+        (match.ownerId === user.uid || (!readOnly && match.status !== 'completed'))
+      ) {
+        void saveMatchMvpSnapshot(match.id, match.ownerId, result)
+          .then(() => {
+            setCloudAnalysis(result);
+          })
+          .catch(() => undefined);
+
+        if (match.ownerId === user.uid && match.aiEnabled !== true) {
+          void setMatchAiEnabledInFirestore(match.id, true).catch(() => undefined);
+        }
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -166,19 +245,28 @@ export function MvpTab({ match, readOnly = false, onOpenSubscription }: MvpTabPr
       inFlightRef.current = false;
       setLoading(false);
     }
-  }, [match, baseRows, signature]);
+  }, [match, baseRows, signature, isCloudMatch, user, readOnly]);
 
-  // Auto-run once per uncached match state for the verified admin account only
+  // Auto-run once per uncached match state for the match's Pro scorer (after checking Firestore snapshot)
   useEffect(() => {
-    if (!canRunAi || baseRows.length === 0) return;
+    if (readOnly || !canRunAi || !cloudSnapshotReady || baseRows.length === 0) return;
     if (aiAnalysis && aiAnalysis.signature === signature) return;
     const key = `${match.id}:${signature}`;
     if (autoRequestedSigRef.current === key) return;
     autoRequestedSigRef.current = key;
     void runAiEvaluation();
-  }, [canRunAi, match.id, signature, baseRows.length, aiAnalysis, runAiEvaluation]);
+  }, [
+    readOnly,
+    canRunAi,
+    cloudSnapshotReady,
+    match.id,
+    signature,
+    baseRows.length,
+    aiAnalysis,
+    runAiEvaluation,
+  ]);
 
-  const hasAiRatings = Boolean(aiAnalysis && aiAnalysis.signature === signature);
+  const hasAiRatings = Boolean(aiAnalysis);
 
   if (rows.length === 0) {
     return (
@@ -199,13 +287,18 @@ export function MvpTab({ match, readOnly = false, onOpenSubscription }: MvpTabPr
   }
 
   return (
-    <div className="w-full space-y-4">
-      <div className="w-full md:max-w-7xl md:mx-auto md:px-6 space-y-4">
-        {/* Section 1: AI Match MVP Spotlight */}
-        <section
-          aria-label="Match MVP Spotlight"
-          className="w-full bg-white dark:bg-[#0D2144] border-y md:border border-blue-200/80 dark:border-slate-800 md:rounded-2xl overflow-hidden shadow-xs"
-        >
+    <div className="w-full relative">
+      <div
+        className={`w-full space-y-4 transition-all duration-700 ease-out ${
+          !canViewAiMvp && isBlurred ? 'filter blur-md select-none pointer-events-none' : ''
+        }`}
+      >
+        <div className="w-full md:max-w-7xl md:mx-auto md:px-6 space-y-4">
+          {/* Section 1: AI Match MVP Spotlight */}
+          <section
+            aria-label="Match MVP Spotlight"
+            className="w-full bg-white dark:bg-[#0D2144] border-y md:border border-blue-200/80 dark:border-slate-800 md:rounded-2xl overflow-hidden shadow-xs"
+          >
           <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-sky-200/90 dark:bg-[#070E20] border-b border-sky-300/90 dark:border-slate-800 text-slate-900 dark:text-white flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
@@ -236,7 +329,7 @@ export function MvpTab({ match, readOnly = false, onOpenSubscription }: MvpTabPr
                 )}
                 <span>{loading ? 'Analyzing...' : hasAiRatings ? 'Refresh AI' : 'AI Analyze'}</span>
               </button>
-            ) : !readOnly && onOpenSubscription ? (
+            ) : !canViewAiMvp && !readOnly && onOpenSubscription ? (
               <button
                 type="button"
                 onClick={onOpenSubscription}
@@ -245,7 +338,7 @@ export function MvpTab({ match, readOnly = false, onOpenSubscription }: MvpTabPr
                 <Sparkles className="w-3 h-3 text-slate-950" />
                 <span>AI Verdicts (Pro)</span>
               </button>
-            ) : !readOnly ? (
+            ) : !canViewAiMvp && !readOnly ? (
               <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
                 AI analysis: Pro only
               </span>
@@ -530,5 +623,47 @@ export function MvpTab({ match, readOnly = false, onOpenSubscription }: MvpTabPr
         </section>
       </div>
     </div>
-  );
+
+    {/* Big "Subscribe to Unlock" Division overlay when locked after split-second peek */}
+    {!canViewAiMvp && isBlurred && (
+      <div className="absolute inset-0 z-30 flex items-start justify-center p-4 bg-slate-950/20 dark:bg-slate-950/40 backdrop-blur-xs transition-opacity duration-500">
+        <div className="sticky top-24 my-auto max-w-md w-full bg-white/95 dark:bg-[#0A1735]/95 backdrop-blur-md border-2 border-amber-400 dark:border-amber-500/70 rounded-2xl shadow-2xl p-6 sm:p-8 text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-500 text-slate-950 flex items-center justify-center mx-auto shadow-md">
+            <Lock className="w-7 h-7" />
+          </div>
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 font-extrabold text-[11px] uppercase tracking-wider">
+              <Sparkles className="w-3.5 h-3.5" />
+              Pavilion Pro Feature
+            </span>
+            <h3 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0A1D3D] dark:text-white tracking-tight">
+              Subscribe to Unlock
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-sm mx-auto">
+              {isPartnerView
+                ? 'Partner co-scoring is free, while AI Match MVP & player ratings require your own Pavilion Pro subscription (even when the match host has Pro).'
+                : isSpectatorView
+                  ? 'AI Match MVP isn’t enabled on this shared match yet. Subscribe to Pavilion Pro to unlock AI MVP spotlights, player ratings out of 10.0, and deep verdicts on your matches.'
+                  : 'Unlock football-style AI Match MVP spotlight, player ratings out of 10.0, and deep performance verdicts.'}
+            </p>
+          </div>
+
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={onOpenSubscription}
+              className="w-full py-3 px-6 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-extrabold text-sm shadow-lg transition-transform active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Crown className="w-4 h-4 text-slate-950" />
+              <span>Subscribe to Unlock — ₹149</span>
+            </button>
+            <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+              No auto-debit · AI Live Commentary included
+            </p>
+          </div>
+        </div>
+      </div>
+    )}
+  </div>
+);
 }
