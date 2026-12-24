@@ -16,7 +16,7 @@ interface MatchInsightsTabProps {
   match: CricketMatch;
 }
 
-const INITIAL_VISIBLE_OVERS = 4;
+const INITIAL_VISIBLE_OVERS = 12;
 const OVERS_PAGE_STEP = 20;
 
 export function MatchInsightsTab({ match }: MatchInsightsTabProps) {
@@ -128,7 +128,6 @@ export function MatchInsightsTab({ match }: MatchInsightsTabProps) {
                 initialVisibleOvers={INITIAL_VISIBLE_OVERS}
                 oversPageStep={OVERS_PAGE_STEP}
                 onChangeVisibleLimit={setVisibleOversLimit}
-                footerBgClass="dark:bg-[#0A1735]"
                 maxWickets={maxWickets}
               />
             </div>

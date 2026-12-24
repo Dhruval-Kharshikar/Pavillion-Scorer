@@ -1,27 +1,57 @@
 import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import fs from 'fs';
+import module from 'node:module';
 import path from 'path';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { createServer as createViteServer } from 'vite';
-import {
-  handleCommentaryRequest,
-  handleMvpRequest,
-  sanitizeErrorSnippet,
-} from './api/_aiHandlers.ts';
-import {
-  handleCancelRazorpaySubscription,
-  handleCreateRazorpayOrder,
-  handleCreateRazorpaySubscription,
-  handleRazorpayWebhook,
-  handleSyncRazorpaySubscription,
-  handleVerifyRazorpayPayment,
-  handleVerifyRazorpaySubscription,
-  sanitizePaymentError,
-} from './api/_razorpayHandlers.ts';
+
+// Allow Node 22 native TS execution (`node server.ts`) to resolve Vercel-style `.js` sibling imports inside `/api/*`
+if (typeof module.registerHooks === 'function') {
+  module.registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (
+        (specifier.startsWith('./') || specifier.startsWith('../')) &&
+        specifier.endsWith('.js') &&
+        context.parentURL
+      ) {
+        const parentPath = fileURLToPath(context.parentURL);
+        const targetJs = path.resolve(path.dirname(parentPath), specifier);
+        if (!fs.existsSync(targetJs)) {
+          const targetTs = targetJs.replace(/\.js$/, '.ts');
+          if (fs.existsSync(targetTs)) {
+            return {
+              url: pathToFileURL(targetTs).href,
+              shortCircuit: true,
+            };
+          }
+        }
+      }
+      return nextResolve(specifier, context);
+    },
+  });
+}
 
 const PORT = 3000;
 
 async function startServer() {
+  const [
+    { handleCommentaryRequest, handleMvpRequest, sanitizeErrorSnippet },
+    {
+      handleCancelRazorpaySubscription,
+      handleCreateRazorpayOrder,
+      handleCreateRazorpaySubscription,
+      handleRazorpayWebhook,
+      handleSyncRazorpaySubscription,
+      handleVerifyRazorpayPayment,
+      handleVerifyRazorpaySubscription,
+      sanitizePaymentError,
+    },
+  ] = await Promise.all([
+    import('./api/_aiHandlers.ts'),
+    import('./api/_razorpayHandlers.ts'),
+  ]);
+
   const app = express();
   app.disable('x-powered-by');
 

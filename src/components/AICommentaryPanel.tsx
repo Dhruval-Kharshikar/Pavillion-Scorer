@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import {
   AlertCircle,
   Check,
   ChevronDown,
-  ChevronUp,
   Crown,
   Languages,
   Loader2,
@@ -29,8 +29,10 @@ import {
 } from '../utils/commentaryLanguages';
 import { buildEndOfOverSummaries, EndOfOverSummary } from '../utils/overSummaries';
 import {
+  COMMENTARY_PAGE_SIZE,
   deleteLocalCommentary,
   deleteMatchCommentary,
+  fetchOlderMatchCommentary,
   getCommentaryEntryId,
   loadLocalCommentary,
   saveLocalCommentary,
@@ -41,7 +43,6 @@ import { setMatchAiEnabledInFirestore } from '../services/matchService';
 import { getAuthorizedJsonHeaders, useSubscriptionAccess } from '../utils/admin';
 
 const AUTO_TOGGLE_STORAGE_KEY = 'pavilion_ai_commentary_auto';
-const INITIAL_VISIBLE_ITEMS = 6;
 const BATTER_MILESTONES = [300, 250, 200, 150, 100, 50] as const;
 
 const DEMO_BLUR_COMMENTARY_ENTRIES: CommentaryEntry[] = [
@@ -313,9 +314,15 @@ export function AICommentaryPanel({
   const markedAiMatchRef = useRef<Set<string>>(new Set());
   const inningsNumber: InningsNumber = innings.inningsNumber ?? match.currentInnings;
 
-  const [entries, setEntries] = useState<CommentaryEntry[]>(() =>
+  const [liveEntries, setLiveEntries] = useState<CommentaryEntry[]>(() =>
     !isCloudMatch && isPro ? loadLocalCommentary(match.id) : []
   );
+  const [olderEntries, setOlderEntries] = useState<CommentaryEntry[]>([]);
+  const [hasMoreCloud, setHasMoreCloud] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderError, setOlderError] = useState<string | null>(null);
+  const [localVisibleLimit, setLocalVisibleLimit] = useState<number>(COMMENTARY_PAGE_SIZE);
+
   const [autoEnabled, setAutoEnabled] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem(AUTO_TOGGLE_STORAGE_KEY);
@@ -328,14 +335,36 @@ export function AICommentaryPanel({
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [pendingEntryIds, setPendingEntryIds] = useState<string[]>([]);
   const [errorState, setErrorState] = useState<PendingError | null>(null);
-  const [showAll, setShowAll] = useState(false);
 
   const langMenuRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
+  const loadingOlderRef = useRef(false);
+  const localOlderTimerRef = useRef<number | null>(null);
+  const [scrollShadows, setScrollShadows] = useState<{ top: boolean; bottom: boolean }>({
+    top: false,
+    bottom: false,
+  });
+
+  const updateScrollShadows = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const canScroll = el.scrollHeight > el.clientHeight + 4;
+    const nextTop = canScroll && el.scrollTop > 6;
+    const nextBottom = canScroll && el.scrollHeight - el.scrollTop - el.clientHeight > 6;
+    setScrollShadows((prev) =>
+      prev.top === nextTop && prev.bottom === nextBottom
+        ? prev
+        : { top: nextTop, bottom: nextBottom }
+    );
+  }, []);
   const allMatchesRef = useRef(allMatches);
   allMatchesRef.current = allMatches;
 
   const languageRef = useRef(language);
   languageRef.current = language;
+
+  const olderCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const hasInitializedCursorRef = useRef(false);
 
   const inFlightSetRef = useRef<Set<string>>(new Set());
   const prevTrackerRef = useRef<{
@@ -393,36 +422,110 @@ export function AICommentaryPanel({
     });
   }, [isCloudMatch, isPro, user, readOnly, canWrite, match.id, match.ownerId, match.aiEnabled]);
 
-  // Subscribe to saved commentary for Pro/Admin users OR non-partner spectators on a Pro-enabled shared match
+  // Subscribe to recent commentary (newest page) for Pro/Admin users OR spectators on a Pro-enabled shared match
   useEffect(() => {
     setErrorState(null);
     setPendingEntryIds([]);
+    setOlderEntries([]);
+    setHasMoreCloud(false);
+    setLoadingOlder(false);
+    loadingOlderRef.current = false;
+    if (localOlderTimerRef.current !== null) {
+      window.clearTimeout(localOlderTimerRef.current);
+      localOlderTimerRef.current = null;
+    }
+    setOlderError(null);
+    setLocalVisibleLimit(COMMENTARY_PAGE_SIZE);
+    olderCursorRef.current = null;
+    hasInitializedCursorRef.current = false;
     inFlightSetRef.current.clear();
 
     if (!isCloudMatch) {
-      setEntries(isPro ? loadLocalCommentary(match.id) : []);
+      setLiveEntries(isPro ? loadLocalCommentary(match.id) : []);
       return;
     }
 
     if (!canReadCloudCommentary) {
-      setEntries([]);
+      setLiveEntries([]);
       return;
     }
 
     const unsubscribe = subscribeMatchCommentary(
       match.id,
-      (cloudEntries) => {
-        setEntries(cloudEntries);
+      (cloudEntries, meta) => {
+        setLiveEntries(cloudEntries);
+        if (!hasInitializedCursorRef.current) {
+          olderCursorRef.current = meta.cursor;
+          setHasMoreCloud(meta.hasMore && Boolean(meta.cursor));
+          hasInitializedCursorRef.current = true;
+        }
       },
       () => {
         // Surface silently if empty spectator/offline; actual write errors show inline
-      }
+      },
+      COMMENTARY_PAGE_SIZE
     );
 
     return () => {
       unsubscribe();
     };
   }, [match.id, isCloudMatch, isPro, canReadCloudCommentary]);
+
+  useEffect(() => {
+    return () => {
+      if (localOlderTimerRef.current !== null) {
+        window.clearTimeout(localOlderTimerRef.current);
+        localOlderTimerRef.current = null;
+      }
+      loadingOlderRef.current = false;
+    };
+  }, []);
+
+  const handleLoadOlderCommentary = useCallback(async () => {
+    if (loadingOlderRef.current) return;
+
+    if (!isCloudMatch) {
+      loadingOlderRef.current = true;
+      setLoadingOlder(true);
+      if (localOlderTimerRef.current !== null) {
+        window.clearTimeout(localOlderTimerRef.current);
+      }
+      localOlderTimerRef.current = window.setTimeout(() => {
+        localOlderTimerRef.current = null;
+        loadingOlderRef.current = false;
+        setLoadingOlder(false);
+        setLocalVisibleLimit((prev) => prev + COMMENTARY_PAGE_SIZE);
+      }, 260);
+      return;
+    }
+    if (loadingOlder || !olderCursorRef.current) return;
+
+    loadingOlderRef.current = true;
+    setLoadingOlder(true);
+    setOlderError(null);
+
+    try {
+      const page = await fetchOlderMatchCommentary(
+        match.id,
+        olderCursorRef.current,
+        COMMENTARY_PAGE_SIZE
+      );
+      olderCursorRef.current = page.cursor;
+      setHasMoreCloud(page.hasMore && Boolean(page.cursor));
+      setOlderEntries((prev) => {
+        const seen = new Set(prev.map((e) => e.id));
+        const additions = page.entries.filter((e) => !seen.has(e.id));
+        return additions.length > 0 ? [...prev, ...additions] : prev;
+      });
+    } catch (err) {
+      setOlderError(
+        err instanceof Error ? err.message : 'Unable to load older commentary right now.'
+      );
+    } finally {
+      loadingOlderRef.current = false;
+      setLoadingOlder(false);
+    }
+  }, [isCloudMatch, loadingOlder, match.id]);
 
   const requestCommentaryForBall = useCallback(
     async (
@@ -447,14 +550,26 @@ export function AICommentaryPanel({
         );
 
         const authHeaders = await getAuthorizedJsonHeaders();
-        const response = await fetch('/api/commentary', {
-          method: 'POST',
-          headers: authHeaders,
-          body: JSON.stringify({
-            facts: built.facts,
-            language: languageRef.current,
-          }),
+        const requestBody = JSON.stringify({
+          facts: built.facts,
+          language: languageRef.current,
         });
+
+        let response: Response;
+        try {
+          response = await fetch('/api/commentary', {
+            method: 'POST',
+            headers: authHeaders,
+            body: requestBody,
+          });
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          response = await fetch('/api/commentary', {
+            method: 'POST',
+            headers: authHeaders,
+            body: requestBody,
+          });
+        }
 
         const rawText = await response.text();
         let data: { text?: string; error?: string } = {};
@@ -500,13 +615,20 @@ export function AICommentaryPanel({
           await saveMatchCommentary(entry);
         } else {
           const updated = saveLocalCommentary(entry);
-          setEntries(updated);
+          setLiveEntries(updated);
         }
       } catch (err) {
-        const message =
+        const rawMsg =
           err instanceof Error
             ? err.message
             : 'Unable to generate AI commentary right now. Tap Retry to try again.';
+        const isNetworkFailure =
+          /failed to fetch|networkerror|load failed/i.test(rawMsg);
+        const message = isNetworkFailure
+          ? typeof navigator !== 'undefined' && navigator.onLine === false
+            ? 'You appear to be offline. Reconnect to the internet and tap Retry.'
+            : 'Could not reach the AI server (connection dropped or page loaded from an old redirected domain). Reload on pavilion-scorer.vercel.app and tap Retry.'
+          : rawMsg;
         setErrorState({
           entryId,
           message,
@@ -543,6 +665,14 @@ export function AICommentaryPanel({
     if (currLen < prevLen && !readOnly && canWrite) {
       const currentSet = new Set(currentBallIds);
       const removedIds = prev.ballIds.filter((id) => !currentSet.has(id));
+      const removedEntryIds = new Set(
+        removedIds.map((removedBallId) => getCommentaryEntryId(inningsNumber, removedBallId))
+      );
+      setOlderEntries((prevOlder) =>
+        prevOlder.some((entry) => removedEntryIds.has(entry.id))
+          ? prevOlder.filter((entry) => !removedEntryIds.has(entry.id))
+          : prevOlder
+      );
       removedIds.forEach((removedBallId) => {
         const entryId = getCommentaryEntryId(inningsNumber, removedBallId);
         setErrorState((e) => (e?.entryId === entryId ? null : e));
@@ -551,7 +681,7 @@ export function AICommentaryPanel({
             // Ignore missing-doc deletion errors
           });
         } else {
-          setEntries(deleteLocalCommentary(match.id, entryId));
+          setLiveEntries(deleteLocalCommentary(match.id, entryId));
         }
       });
     } else if (
@@ -593,16 +723,43 @@ export function AICommentaryPanel({
     [match, innings]
   );
 
+  const mergedEntries = useMemo(() => {
+    if (!isCloudMatch) {
+      return liveEntries.slice(0, localVisibleLimit);
+    }
+    const byId = new Map<string, CommentaryEntry>();
+    for (const entry of olderEntries) {
+      byId.set(entry.id, entry);
+    }
+    for (const entry of liveEntries) {
+      byId.set(entry.id, entry);
+    }
+    return Array.from(byId.values()).sort((a, b) => b.createdAtMs - a.createdAtMs);
+  }, [isCloudMatch, liveEntries, olderEntries, localVisibleLimit]);
+
+  const hasMoreOlder = isCloudMatch
+    ? hasMoreCloud && Boolean(olderCursorRef.current)
+    : liveEntries.length > localVisibleLimit;
+
   const inningsEntries = useMemo(() => {
-    return entries
+    return mergedEntries
       .filter((e) => e.inningsNumber === inningsNumber)
       .sort((a, b) => b.createdAtMs - a.createdAtMs);
-  }, [entries, inningsNumber]);
+  }, [mergedEntries, inningsNumber]);
 
   // Interleave End-of-Over summaries directly at the top of each completed over inside the commentary feed
   const feedItems = useMemo<FeedItem[]>(() => {
+    const oldestLoadedOverIdx =
+      hasMoreOlder && inningsEntries.length > 0
+        ? Math.min(...inningsEntries.map((entry) => parseOverIndex(entry.overDisplay)))
+        : null;
+
     const summaryByOver = new Map<number, EndOfOverSummary>();
-    overSummaries.forEach((s) => summaryByOver.set(s.overNumberZeroBased, s));
+    overSummaries.forEach((s) => {
+      if (oldestLoadedOverIdx == null || s.overNumberZeroBased >= oldestLoadedOverIdx) {
+        summaryByOver.set(s.overNumberZeroBased, s);
+      }
+    });
 
     const entriesByOver = new Map<number, CommentaryEntry[]>();
     inningsEntries.forEach((entry) => {
@@ -640,15 +797,69 @@ export function AICommentaryPanel({
       }
     }
     return items;
-  }, [overSummaries, inningsEntries, inningsNumber]);
+  }, [overSummaries, inningsEntries, inningsNumber, hasMoreOlder]);
 
   const canViewCommentary =
-    isPro || (isSpectatorView && (isMatchAiEnabled || entries.length > 0));
-  const visibleItems = showAll ? feedItems : feedItems.slice(0, INITIAL_VISIBLE_ITEMS);
+    isPro || (isSpectatorView && (isMatchAiEnabled || mergedEntries.length > 0));
   const isGenerating = pendingEntryIds.length > 0;
-  const hasMore = feedItems.length > INITIAL_VISIBLE_ITEMS;
   const showUndo =
     !readOnly && canWrite && match.status === 'in_progress' && innings.balls.length > 0 && Boolean(onUndoBall);
+
+  useEffect(() => {
+    const root = scrollContainerRef.current;
+    const sentinel = loadMoreSentinelRef.current;
+    if (!root || !sentinel || !canViewCommentary || !hasMoreOlder || olderError) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry?.isIntersecting || loadingOlderRef.current) return;
+        if (root.scrollHeight <= root.clientHeight + 4) return;
+        void handleLoadOlderCommentary();
+      },
+      {
+        root,
+        rootMargin: '48px 0px',
+        threshold: 0.05,
+      }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [canViewCommentary, hasMoreOlder, olderError, feedItems.length, handleLoadOlderCommentary]);
+
+  useEffect(() => {
+    const root = scrollContainerRef.current;
+    if (!root || !canViewCommentary) {
+      setScrollShadows((prev) =>
+        !prev.top && !prev.bottom ? prev : { top: false, bottom: false }
+      );
+      return;
+    }
+    updateScrollShadows(root);
+
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => updateScrollShadows(root));
+    ro.observe(root);
+    return () => ro.disconnect();
+  }, [canViewCommentary, feedItems.length, loadingOlder, hasMoreOlder, updateScrollShadows]);
+
+  const handleFeedScroll = useCallback(() => {
+    const root = scrollContainerRef.current;
+    if (!root) return;
+    if (canViewCommentary) {
+      updateScrollShadows(root);
+    }
+    if (!canViewCommentary || !hasMoreOlder || olderError || loadingOlderRef.current) {
+      return;
+    }
+    if (root.scrollHeight <= root.clientHeight + 4) return;
+    const distanceFromBottom = root.scrollHeight - root.scrollTop - root.clientHeight;
+    if (distanceFromBottom <= 56) {
+      void handleLoadOlderCommentary();
+    }
+  }, [canViewCommentary, hasMoreOlder, olderError, handleLoadOlderCommentary, updateScrollShadows]);
 
   return (
     <section aria-label="AI Live Commentary">
@@ -771,10 +982,20 @@ export function AICommentaryPanel({
       </div>
 
       <div className="relative overflow-hidden bg-white dark:bg-[#0D2144] min-h-[220px]">
-        {/* Underneath content: blurred when !canViewCommentary */}
+        {canViewCommentary && scrollShadows.top && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute left-0 right-0 -top-2 h-2 z-10 shadow-[0_10px_28px_4px_rgba(10,29,61,0.34),0_3px_12px_2px_rgba(10,29,61,0.22)] dark:shadow-[0_14px_32px_5px_rgba(0,0,0,0.88),0_4px_14px_2px_rgba(0,0,0,0.75)]"
+          />
+        )}
+        {/* Scrollable feed when unlocked; blurred static demo when !canViewCommentary */}
         <div
+          ref={scrollContainerRef}
+          onScroll={handleFeedScroll}
           className={`divide-y divide-slate-100 dark:divide-slate-800/80 transition-all duration-500 ${
-            !canViewCommentary ? 'filter blur-md select-none pointer-events-none opacity-60' : ''
+            !canViewCommentary
+              ? 'filter blur-md select-none pointer-events-none opacity-60'
+              : 'max-h-[420px] sm:max-h-[480px] overflow-y-auto thin-scrollbar'
           }`}
         >
           {!canViewCommentary && feedItems.length === 0 ? (
@@ -853,7 +1074,7 @@ export function AICommentaryPanel({
             </>
           )}
 
-        {visibleItems.map((item, idx) => {
+        {feedItems.map((item, idx) => {
           if (item.kind === 'over-summary') {
             const { summary } = item;
             return (
@@ -1009,28 +1230,45 @@ export function AICommentaryPanel({
           );
         })}
 
-        {hasMore && canViewCommentary && (
-          <div className="px-4 sm:px-5 py-2 flex justify-center bg-slate-50/70 dark:bg-[#0A1735]/40">
-            <button
-              type="button"
-              onClick={() => setShowAll((prev) => !prev)}
-              className="min-h-[32px] px-3 py-1 rounded-lg text-xs font-semibold text-blue-700 dark:text-sky-300 hover:bg-blue-50 dark:hover:bg-slate-800/70 transition-colors inline-flex items-center gap-1"
-            >
-              {showAll ? (
-                <>
-                  <span>Show Recent</span>
-                  <ChevronUp className="w-3.5 h-3.5" />
-                </>
-              ) : (
-                <>
-                  <span>Show Earlier ({feedItems.length - INITIAL_VISIBLE_ITEMS})</span>
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </>
-              )}
-            </button>
+        {canViewCommentary && (hasMoreOlder || loadingOlder || olderError) && (
+          <div
+            ref={loadMoreSentinelRef}
+            aria-live="polite"
+            className="px-4 sm:px-5 py-4 flex flex-col items-center justify-center gap-1.5"
+          >
+            {olderError ? (
+              <>
+                <p className="text-[11px] text-red-600 dark:text-red-300 text-center">
+                  {olderError}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleLoadOlderCommentary()}
+                  className="min-h-[28px] px-2.5 py-1 rounded-md text-[11px] font-semibold text-blue-700 dark:text-sky-300 hover:bg-blue-50 dark:hover:bg-slate-800/70 inline-flex items-center gap-1"
+                >
+                  <RotateCw className="w-3 h-3" />
+                  <span>Retry</span>
+                </button>
+              </>
+            ) : (
+              <Loader2
+                aria-label="Loading older overs"
+                className={`w-5 h-5 animate-spin ${
+                  loadingOlder
+                    ? 'text-blue-600 dark:text-sky-400'
+                    : 'text-slate-400 dark:text-slate-500'
+                }`}
+              />
+            )}
           </div>
         )}
       </div>
+      {canViewCommentary && scrollShadows.bottom && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 right-0 -bottom-2 h-2 z-10 shadow-[0_-12px_32px_4px_rgba(10,29,61,0.42),0_-4px_14px_2px_rgba(10,29,61,0.28)] dark:shadow-[0_-16px_38px_6px_rgba(0,0,0,0.92),0_-4px_16px_2px_rgba(0,0,0,0.82)]"
+        />
+      )}
 
       {/* Big "Subscribe to Unlock" Division overlay when user lacks Pro */}
       {!canViewCommentary && (

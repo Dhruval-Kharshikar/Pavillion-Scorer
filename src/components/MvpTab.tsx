@@ -170,11 +170,22 @@ export function MvpTab({
     try {
       const payload = buildMvpApiPayload(match, baseRows);
       const authHeaders = await getAuthorizedJsonHeaders();
-      const response = await fetch('/api/mvp', {
-        method: 'POST',
-        headers: authHeaders,
-        body: JSON.stringify(payload),
-      });
+      const bodyStr = JSON.stringify(payload);
+      let response: Response;
+      try {
+        response = await fetch('/api/mvp', {
+          method: 'POST',
+          headers: authHeaders,
+          body: bodyStr,
+        });
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        response = await fetch('/api/mvp', {
+          method: 'POST',
+          headers: authHeaders,
+          body: bodyStr,
+        });
+      }
 
       const rawText = await response.text();
       let data: {
@@ -236,10 +247,17 @@ export function MvpTab({
         }
       }
     } catch (err) {
-      setError(
+      const rawMsg =
         err instanceof Error
           ? err.message
-          : 'Unable to generate AI MVP ratings right now. Tap Refresh AI to retry.'
+          : 'Unable to generate AI MVP ratings right now. Tap Refresh AI to retry.';
+      const isNetworkFailure = /failed to fetch|networkerror|load failed/i.test(rawMsg);
+      setError(
+        isNetworkFailure
+          ? typeof navigator !== 'undefined' && navigator.onLine === false
+            ? 'You appear to be offline. Reconnect to the internet and tap Retry.'
+            : 'Could not reach the AI server (connection dropped or page loaded from an old redirected domain). Reload on pavilion-scorer.vercel.app and tap Retry.'
+          : rawMsg
       );
     } finally {
       inFlightRef.current = false;
