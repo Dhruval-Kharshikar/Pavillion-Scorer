@@ -1063,10 +1063,10 @@ export function AICommentaryPanel({
                 className="w-full py-3 px-6 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-extrabold text-sm shadow-lg transition-transform active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Crown className="w-4 h-4 text-slate-950" />
-                <span>Subscribe to Unlock — ₹149</span>
+                <span>Start Autopay — ₹149/mo</span>
               </button>
               <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
-                No auto-debit · AI MVP Ratings included
+                Auto-renews · Cancel anytime · AI MVP Ratings included
               </p>
             </div>
           </div>

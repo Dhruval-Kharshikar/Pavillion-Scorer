@@ -9,8 +9,12 @@ export interface UserSubscription {
   validUntilMs?: number;
   subscribedAtMs?: number;
   orderId?: string;
+  subscriptionId?: string;
+  planId?: string;
   paymentId?: string;
   proof?: string;
+  autoRenew?: boolean;
+  cancelAtCycleEnd?: boolean;
 }
 
 export interface PricingPlanConfig {
@@ -25,7 +29,7 @@ export interface PricingPlanConfig {
 export const PRO_PLAN_CONFIG: PricingPlanConfig = {
   id: 'pro',
   name: 'Pavilion Pro',
-  tagline: 'AI Live Commentary & AI MVP Analysis for serious cricket scorers and clubs.',
+  tagline: 'AI Live Commentary & AI MVP Analysis with seamless recurring autopay.',
   priceMonthlyINR: 149,
   priceYearlyINR: 1199,
   features: [
@@ -33,6 +37,6 @@ export const PRO_PLAN_CONFIG: PricingPlanConfig = {
     'AI Match MVP Spotlight with in-depth player impact verdicts',
     'Automatic delivery-by-delivery commentary generation',
     'Unlimited scoring, scorecards, partnerships & spectator sharing',
-    'Priority generation queue & 1,500 deliveries/month fair-use quota',
+    'Auto-renewing UPI AutoPay & Cards subscription · cancel anytime',
   ],
 };

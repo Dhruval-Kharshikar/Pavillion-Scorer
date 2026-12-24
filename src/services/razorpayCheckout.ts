@@ -4,8 +4,8 @@ import { saveVerifiedSubscription } from './subscriptionService';
 
 const RAZORPAY_CHECKOUT_SCRIPT_URL = 'https://checkout.razorpay.com/v1/checkout.js';
 
-interface RazorpayPaymentSuccessResponse {
-  razorpay_order_id: string;
+interface RazorpaySubscriptionSuccessResponse {
+  razorpay_subscription_id: string;
   razorpay_payment_id: string;
   razorpay_signature: string;
 }
@@ -19,11 +19,12 @@ interface RazorpayPaymentFailedResponse {
 
 interface RazorpayCheckoutOptions {
   key: string;
-  amount: number;
-  currency: string;
+  subscription_id?: string;
+  order_id?: string;
+  amount?: number;
+  currency?: string;
   name: string;
   description: string;
-  order_id: string;
   prefill?: {
     name?: string;
     email?: string;
@@ -35,7 +36,7 @@ interface RazorpayCheckoutOptions {
     ondismiss?: () => void;
     confirm_close?: boolean;
   };
-  handler: (response: RazorpayPaymentSuccessResponse) => void;
+  handler: (response: RazorpaySubscriptionSuccessResponse) => void;
 }
 
 interface RazorpayInstance {
@@ -125,8 +126,9 @@ async function parseApiJson<T>(res: Response, fallbackMessage: string): Promise<
   return parsed;
 }
 
-interface CreateOrderApiResponse {
-  orderId: string;
+interface CreateSubscriptionApiResponse {
+  subscriptionId: string;
+  planId: string;
   amount: number;
   currency: string;
   keyId: string;
@@ -137,7 +139,7 @@ interface CreateOrderApiResponse {
   };
 }
 
-interface VerifyPaymentApiResponse {
+interface SubscriptionStateApiResponse {
   subscription: UserSubscription;
 }
 
@@ -147,8 +149,8 @@ export async function startRazorpayProCheckout(
 ): Promise<UserSubscription> {
   const headers = await getAuthorizedJsonHeaders();
 
-  const [orderResponse] = await Promise.all([
-    fetch('/api/razorpay/create-order', {
+  const [subResponse] = await Promise.all([
+    fetch('/api/razorpay/create-subscription', {
       method: 'POST',
       headers,
       body: JSON.stringify({ cycle }),
@@ -156,9 +158,9 @@ export async function startRazorpayProCheckout(
     loadRazorpayCheckoutScript(),
   ]);
 
-  const orderData = await parseApiJson<CreateOrderApiResponse>(
-    orderResponse,
-    'Unable to start Razorpay checkout.'
+  const subData = await parseApiJson<CreateSubscriptionApiResponse>(
+    subResponse,
+    'Unable to start Razorpay Autopay checkout.'
   );
 
   const RazorpayCtor = window.Razorpay;
@@ -166,73 +168,114 @@ export async function startRazorpayProCheckout(
     throw new Error('Razorpay checkout could not be loaded.');
   }
 
-  const verifiedPayment = await new Promise<RazorpayPaymentSuccessResponse>((resolve, reject) => {
-    let settled = false;
+  const verifiedMandate = await new Promise<RazorpaySubscriptionSuccessResponse>(
+    (resolve, reject) => {
+      let settled = false;
 
-    const rzp = new RazorpayCtor({
-      key: orderData.keyId,
-      amount: orderData.amount,
-      currency: orderData.currency,
-      name: 'Pavilion Scorer',
-      description:
-        orderData.cycle === 'yearly'
-          ? 'Pavilion Pro — 1 Year AI Access Pass'
-          : 'Pavilion Pro — 30-Day AI Access Pass',
-      order_id: orderData.orderId,
-      prefill: orderData.prefill,
-      theme: {
-        color: '#1d4ed8',
-      },
-      modal: {
-        confirm_close: true,
-        ondismiss: () => {
+      const rzp = new RazorpayCtor({
+        key: subData.keyId,
+        subscription_id: subData.subscriptionId,
+        name: 'Pavilion Scorer',
+        description:
+          subData.cycle === 'yearly'
+            ? 'Pavilion Pro — Annual Autopay (₹1,199/year)'
+            : 'Pavilion Pro — Monthly Autopay (₹149/month)',
+        prefill: subData.prefill,
+        theme: {
+          color: '#1d4ed8',
+        },
+        modal: {
+          confirm_close: true,
+          ondismiss: () => {
+            if (!settled) {
+              settled = true;
+              reject(new CheckoutCancelledError());
+            }
+          },
+        },
+        handler: (response) => {
           if (!settled) {
             settled = true;
-            reject(new CheckoutCancelledError());
+            resolve(response);
           }
         },
-      },
-      handler: (response) => {
-        if (!settled) {
-          settled = true;
-          resolve(response);
-        }
-      },
-    });
-
-    if (typeof rzp.on === 'function') {
-      rzp.on('payment.failed', (failureResp) => {
-        if (!settled) {
-          settled = true;
-          const desc =
-            failureResp?.error?.description ||
-            failureResp?.error?.reason ||
-            'Payment failed in Razorpay checkout.';
-          reject(new Error(desc));
-        }
       });
-    }
 
-    rzp.open();
-  });
+      if (typeof rzp.on === 'function') {
+        rzp.on('payment.failed', (failureResp) => {
+          if (!settled) {
+            settled = true;
+            const desc =
+              failureResp?.error?.description ||
+              failureResp?.error?.reason ||
+              'Autopay authorization failed in Razorpay checkout.';
+            reject(new Error(desc));
+          }
+        });
+      }
+
+      rzp.open();
+    }
+  );
 
   const verifyHeaders = await getAuthorizedJsonHeaders();
-  const verifyResponse = await fetch('/api/razorpay/verify-payment', {
+  const verifyResponse = await fetch('/api/razorpay/verify-subscription', {
     method: 'POST',
     headers: verifyHeaders,
     body: JSON.stringify({
-      razorpay_order_id: verifiedPayment.razorpay_order_id,
-      razorpay_payment_id: verifiedPayment.razorpay_payment_id,
-      razorpay_signature: verifiedPayment.razorpay_signature,
-      cycle: orderData.cycle,
+      razorpay_subscription_id:
+        verifiedMandate.razorpay_subscription_id || subData.subscriptionId,
+      razorpay_payment_id: verifiedMandate.razorpay_payment_id,
+      razorpay_signature: verifiedMandate.razorpay_signature,
+      cycle: subData.cycle,
     }),
   });
 
-  const verifiedData = await parseApiJson<VerifyPaymentApiResponse>(
+  const verifiedData = await parseApiJson<SubscriptionStateApiResponse>(
     verifyResponse,
-    'Unable to verify payment with Razorpay.'
+    'Unable to verify autopay mandate with Razorpay.'
   );
 
   await saveVerifiedSubscription(userId, verifiedData.subscription);
   return verifiedData.subscription;
+}
+
+export async function syncRazorpaySubscription(
+  userId: string,
+  subscriptionId?: string
+): Promise<UserSubscription> {
+  const headers = await getAuthorizedJsonHeaders();
+  const res = await fetch('/api/razorpay/sync-subscription', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(subscriptionId ? { subscriptionId } : {}),
+  });
+
+  const data = await parseApiJson<SubscriptionStateApiResponse>(
+    res,
+    'Unable to sync subscription status with Razorpay.'
+  );
+
+  await saveVerifiedSubscription(userId, data.subscription);
+  return data.subscription;
+}
+
+export async function cancelRazorpaySubscription(
+  userId: string,
+  subscriptionId?: string
+): Promise<UserSubscription> {
+  const headers = await getAuthorizedJsonHeaders();
+  const res = await fetch('/api/razorpay/cancel-subscription', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(subscriptionId ? { subscriptionId } : {}),
+  });
+
+  const data = await parseApiJson<SubscriptionStateApiResponse>(
+    res,
+    'Unable to cancel Razorpay autopay right now.'
+  );
+
+  await saveVerifiedSubscription(userId, data.subscription);
+  return data.subscription;
 }

@@ -41,7 +41,21 @@
         },
         "subscription": {
           "type": "object",
-          "description": "Active subscription details for Pavilion Pro AI access."
+          "description": "Active recurring autopay or legacy pass details for Pavilion Pro AI access.",
+          "properties": {
+            "plan": { "type": "string", "enum": ["free", "pro", "admin"] },
+            "status": { "type": "string", "enum": ["active", "inactive", "canceled", "expired"] },
+            "billingCycle": { "type": "string", "enum": ["monthly", "yearly"] },
+            "validUntilMs": { "type": "integer" },
+            "subscribedAtMs": { "type": "integer" },
+            "orderId": { "type": "string" },
+            "subscriptionId": { "type": "string" },
+            "planId": { "type": "string" },
+            "paymentId": { "type": "string" },
+            "proof": { "type": "string" },
+            "autoRenew": { "type": "boolean" },
+            "cancelAtCycleEnd": { "type": "boolean" }
+          }
         }
       },
       "required": ["uid", "displayName", "email", "photoURL", "createdAt", "updatedAt"]

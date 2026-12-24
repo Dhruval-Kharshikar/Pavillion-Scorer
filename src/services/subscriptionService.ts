@@ -1,6 +1,6 @@
 import { doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
-import { UserSubscription } from '../types/subscription';
+import { SubscriptionStatus, UserSubscription } from '../types/subscription';
 import { isAdminUser } from '../utils/admin';
 import { User } from 'firebase/auth';
 
@@ -13,11 +13,18 @@ export function isSubscriptionActive(
   }
   if (!sub) return false;
   if (sub.plan !== 'pro' || sub.status !== 'active') return false;
-  if (!sub.orderId || !sub.paymentId || !sub.proof) return false;
+  if ((!sub.subscriptionId && !sub.orderId) || !sub.paymentId || !sub.proof) return false;
   if (typeof sub.validUntilMs !== 'number' || sub.validUntilMs <= Date.now()) {
     return false;
   }
   return true;
+}
+
+function parseSubscriptionStatus(rawStatus: unknown): SubscriptionStatus {
+  if (rawStatus === 'active') return 'active';
+  if (rawStatus === 'canceled') return 'canceled';
+  if (rawStatus === 'expired') return 'expired';
+  return 'inactive';
 }
 
 function parseUserSubscription(raw: unknown): UserSubscription | null {
@@ -26,14 +33,29 @@ function parseUserSubscription(raw: unknown): UserSubscription | null {
   if (!rawSub.plan) return null;
   return {
     plan: rawSub.plan === 'pro' ? 'pro' : 'free',
-    status: rawSub.status === 'active' ? 'active' : 'inactive',
+    status: parseSubscriptionStatus(rawSub.status),
     billingCycle: rawSub.billingCycle === 'yearly' ? 'yearly' : 'monthly',
     validUntilMs: typeof rawSub.validUntilMs === 'number' ? rawSub.validUntilMs : undefined,
     subscribedAtMs: typeof rawSub.subscribedAtMs === 'number' ? rawSub.subscribedAtMs : undefined,
     orderId: typeof rawSub.orderId === 'string' ? rawSub.orderId : undefined,
+    subscriptionId: typeof rawSub.subscriptionId === 'string' ? rawSub.subscriptionId : undefined,
+    planId: typeof rawSub.planId === 'string' ? rawSub.planId : undefined,
     paymentId: typeof rawSub.paymentId === 'string' ? rawSub.paymentId : undefined,
     proof: typeof rawSub.proof === 'string' ? rawSub.proof : undefined,
+    autoRenew: typeof rawSub.autoRenew === 'boolean' ? rawSub.autoRenew : undefined,
+    cancelAtCycleEnd:
+      typeof rawSub.cancelAtCycleEnd === 'boolean' ? rawSub.cancelAtCycleEnd : undefined,
   };
+}
+
+function stripUndefinedFields(sub: UserSubscription): Record<string, unknown> {
+  const sanitized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(sub)) {
+    if (value !== undefined) {
+      sanitized[key] = value;
+    }
+  }
+  return sanitized;
 }
 
 export function subscribeUserSubscription(
@@ -84,7 +106,7 @@ export async function saveVerifiedSubscription(
       ref,
       {
         uid: userId,
-        subscription: sub,
+        subscription: stripUndefinedFields(sub),
         updatedAt: serverTimestamp(),
       },
       { merge: true }

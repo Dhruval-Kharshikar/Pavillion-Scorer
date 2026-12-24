@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth } from '../services/firebase';
 import { UserSubscription } from '../types/subscription';
@@ -32,10 +32,13 @@ export interface AccessControlState {
   loading: boolean;
 }
 
+const SYNC_THRESHOLD_MS = 24 * 60 * 60 * 1000;
+
 export function useSubscriptionAccess(): AccessControlState {
   const [user, setUser] = useState<User | null>(() => auth.currentUser);
   const [subscription, setSubscription] = useState<UserSubscription | null>(null);
   const [loading, setLoading] = useState(true);
+  const syncedSubIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     let unsubSub: (() => void) | null = null;
@@ -48,6 +51,7 @@ export function useSubscriptionAccess(): AccessControlState {
       }
 
       if (!currentUser) {
+        syncedSubIdsRef.current.clear();
         setSubscription(null);
         setLoading(false);
         return;
@@ -67,6 +71,24 @@ export function useSubscriptionAccess(): AccessControlState {
         (sub) => {
           setSubscription(sub);
           setLoading(false);
+
+          // Automatically sync recurring Razorpay autopay renewals when close to or past cycle end
+          if (
+            sub?.subscriptionId &&
+            sub.autoRenew !== false &&
+            (typeof sub.validUntilMs !== 'number' ||
+              sub.validUntilMs - Date.now() < SYNC_THRESHOLD_MS) &&
+            !syncedSubIdsRef.current.has(sub.subscriptionId)
+          ) {
+            syncedSubIdsRef.current.add(sub.subscriptionId);
+            void import('../services/razorpayCheckout')
+              .then(({ syncRazorpaySubscription }) =>
+                syncRazorpaySubscription(currentUser.uid, sub.subscriptionId)
+              )
+              .catch(() => {
+                // Keep existing state silently if offline or gateway unreachable
+              });
+          }
         },
         () => {
           setLoading(false);

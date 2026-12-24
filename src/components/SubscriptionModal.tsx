@@ -3,6 +3,7 @@ import {
   Check,
   Crown,
   Loader2,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   X,
@@ -10,7 +11,12 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { BillingCycle, PRO_PLAN_CONFIG } from '../types/subscription';
-import { CheckoutCancelledError, startRazorpayProCheckout } from '../services/razorpayCheckout';
+import {
+  cancelRazorpaySubscription,
+  CheckoutCancelledError,
+  startRazorpayProCheckout,
+  syncRazorpaySubscription,
+} from '../services/razorpayCheckout';
 import { useSubscriptionAccess } from '../utils/admin';
 
 interface SubscriptionModalProps {
@@ -29,6 +35,8 @@ export function SubscriptionModal({
   const { user, isAdmin, isPro, subscription } = useSubscriptionAccess();
   const [cycle, setCycle] = useState<BillingCycle>('monthly');
   const [loading, setLoading] = useState(false);
+  const [managingAction, setManagingAction] = useState<'cancel' | 'sync' | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -39,7 +47,17 @@ export function SubscriptionModal({
       ? `₹${PRO_PLAN_CONFIG.priceMonthlyINR}`
       : `₹${PRO_PLAN_CONFIG.priceYearlyINR}`;
 
-  const periodLabel = cycle === 'monthly' ? '/ 30 days' : '/ 1 year';
+  const periodLabel = cycle === 'monthly' ? '/ month' : '/ year';
+
+  const hasAutopaySub = Boolean(subscription?.subscriptionId);
+  const isAutopayRenewing =
+    Boolean(isPro && hasAutopaySub && subscription?.autoRenew !== false && !subscription?.cancelAtCycleEnd);
+  const isAutopayCanceledAtEnd =
+    Boolean(isPro && hasAutopaySub && (subscription?.cancelAtCycleEnd || subscription?.autoRenew === false));
+
+  const validUntilStr = subscription?.validUntilMs
+    ? new Date(subscription.validUntilMs).toLocaleDateString()
+    : '';
 
   const handlePayWithRazorpay = async () => {
     if (!user) {
@@ -53,17 +71,21 @@ export function SubscriptionModal({
       return;
     }
 
+    if (isAutopayRenewing) {
+      return;
+    }
+
     setLoading(true);
     setErrorMessage(null);
     setSuccessMessage(null);
 
     try {
       const updated = await startRazorpayProCheckout(cycle, user.uid);
-      const validUntilStr = updated.validUntilMs
+      const nextDateStr = updated.validUntilMs
         ? new Date(updated.validUntilMs).toLocaleDateString()
         : '';
       setSuccessMessage(
-        `Pavilion Pro unlocked! Your pass is active${validUntilStr ? ` until ${validUntilStr}` : ''}.`
+        `Pavilion Pro Autopay activated! Next billing date${nextDateStr ? `: ${nextDateStr}` : ' confirmed'}.`
       );
     } catch (err) {
       if (err instanceof CheckoutCancelledError) {
@@ -72,10 +94,63 @@ export function SubscriptionModal({
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : 'Unable to complete Razorpay checkout right now. Please try again.'
+          : 'Unable to complete Razorpay autopay checkout right now. Please try again.'
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleCancelAutopay = async () => {
+    if (!user || !subscription?.subscriptionId) return;
+    setManagingAction('cancel');
+    setErrorMessage(null);
+    setSuccessMessage(null);
+
+    try {
+      const updated = await cancelRazorpaySubscription(user.uid, subscription.subscriptionId);
+      setConfirmCancel(false);
+      const endDateStr = updated.validUntilMs
+        ? new Date(updated.validUntilMs).toLocaleDateString()
+        : '';
+      setSuccessMessage(
+        `Autopay canceled. Your Pro AI access remains active${endDateStr ? ` until ${endDateStr}` : ' through the end of this billing cycle'} with no further charges.`
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Unable to cancel autopay right now. Please try again.'
+      );
+    } finally {
+      setManagingAction(null);
+    }
+  };
+
+  const handleSyncStatus = async () => {
+    if (!user || !subscription?.subscriptionId) return;
+    setManagingAction('sync');
+    setErrorMessage(null);
+    setSuccessMessage(null);
+
+    try {
+      const updated = await syncRazorpaySubscription(user.uid, subscription.subscriptionId);
+      const nextDateStr = updated.validUntilMs
+        ? new Date(updated.validUntilMs).toLocaleDateString()
+        : '';
+      if (updated.status === 'active') {
+        setSuccessMessage(
+          `Subscription synced: Active${nextDateStr ? ` through ${nextDateStr}` : ''}.`
+        );
+      } else {
+        setSuccessMessage('Subscription synced: No active recurring plan on Razorpay.');
+      }
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'Unable to sync status right now.'
+      );
+    } finally {
+      setManagingAction(null);
     }
   };
 
@@ -110,7 +185,7 @@ export function SubscriptionModal({
               </div>
               <div className="min-w-0">
                 <h2 id="pricing-modal-title" className="font-display text-base sm:text-lg font-bold leading-tight">
-                  Pavilion Pro — AI Access Pass
+                  Pavilion Pro — Autopay Subscription
                 </h2>
                 <p className="text-xs text-blue-100 truncate">
                   Live AI Commentary in 24 languages &amp; AI MVP Analysis
@@ -146,27 +221,90 @@ export function SubscriptionModal({
               </div>
             )}
 
-            {/* Active Subscription Banner */}
+            {/* Active Subscription Banner + Autopay Management */}
             {!isAdmin && isPro && (
-              <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700/60 text-xs text-emerald-900 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <div>
-                    <span className="font-bold">Pavilion Pro Active</span>
-                    {subscription?.validUntilMs && (
-                      <span className="text-emerald-700 dark:text-emerald-300">
-                        {' '}· Valid until {new Date(subscription.validUntilMs).toLocaleDateString()}
+              <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700/60 text-xs text-emerald-900 dark:text-emerald-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <div>
+                      <span className="font-bold">
+                        {isAutopayRenewing
+                          ? 'Pavilion Pro Autopay Active'
+                          : isAutopayCanceledAtEnd
+                            ? 'Pavilion Pro Active (Canceled)'
+                            : 'Pavilion Pro Active'}
                       </span>
-                    )}
+                      {validUntilStr && (
+                        <span className="text-emerald-700 dark:text-emerald-300">
+                          {isAutopayRenewing
+                            ? ` · Next billing ${validUntilStr}`
+                            : ` · Ends ${validUntilStr}`}
+                        </span>
+                      )}
+                    </div>
                   </div>
+
+                  {hasAutopaySub && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleSyncStatus()}
+                        disabled={managingAction !== null}
+                        className="px-2.5 py-1 rounded-lg bg-white/80 dark:bg-emerald-900/40 border border-emerald-300 dark:border-emerald-700 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200 hover:bg-white dark:hover:bg-emerald-900/70 inline-flex items-center gap-1 disabled:opacity-60"
+                      >
+                        <RefreshCw
+                          className={`w-3 h-3 ${managingAction === 'sync' ? 'animate-spin' : ''}`}
+                        />
+                        <span>Sync Status</span>
+                      </button>
+
+                      {isAutopayRenewing && !confirmCancel && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmCancel(true)}
+                          disabled={managingAction !== null}
+                          className="px-2.5 py-1 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-[11px] font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/60 disabled:opacity-60"
+                        >
+                          Cancel Autopay
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                  One-time pass (no auto-debit)
-                </span>
+
+                {confirmCancel && isAutopayRenewing && (
+                  <div className="pt-2 border-t border-emerald-200/80 dark:border-emerald-800/60 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-700 dark:text-slate-200 font-medium">
+                      Stop auto-renewal? You keep full Pro AI access until {validUntilStr || 'cycle end'}.
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmCancel(false)}
+                        disabled={managingAction === 'cancel'}
+                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold"
+                      >
+                        Keep Autopay
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCancelAutopay()}
+                        disabled={managingAction === 'cancel'}
+                        className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold inline-flex items-center gap-1 disabled:opacity-60"
+                      >
+                        {managingAction === 'cancel' && (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        )}
+                        <span>Confirm Cancel</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
-            {/* Billing pass switcher */}
+            {/* Billing cycle switcher */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#070E20] border border-slate-200 dark:border-slate-800 text-xs font-semibold">
                 <button
@@ -178,7 +316,7 @@ export function SubscriptionModal({
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                   }`}
                 >
-                  30-Day Pass
+                  Monthly Autopay
                 </button>
                 <button
                   type="button"
@@ -189,7 +327,7 @@ export function SubscriptionModal({
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                   }`}
                 >
-                  <span>1-Year Pass</span>
+                  <span>Yearly Autopay</span>
                   <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">
                     Save 33%
                   </span>
@@ -198,7 +336,7 @@ export function SubscriptionModal({
 
               <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span>UPI · Cards · Netbanking</span>
+                <span>UPI AutoPay · Cards</span>
               </div>
             </div>
 
@@ -264,7 +402,7 @@ export function SubscriptionModal({
                 </div>
               </div>
 
-              {/* Plan 2: Pavilion Pro */}
+              {/* Plan 2: Pavilion Pro Autopay */}
               <div className="relative p-4 sm:p-5 rounded-xl border-2 border-blue-600 dark:border-blue-500 bg-white dark:bg-[#0B1838] shadow-lg flex flex-col justify-between space-y-4">
                 <div className="absolute -top-3 right-4 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 font-extrabold text-[10px] tracking-wide shadow-sm flex items-center gap-1">
                   <Sparkles className="w-3 h-3 text-slate-950" />
@@ -308,7 +446,7 @@ export function SubscriptionModal({
                     </li>
                     <li className="flex items-center gap-2">
                       <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span>No recurring auto-debit — extend anytime</span>
+                      <span>Auto-renews each cycle · Cancel anytime</span>
                     </li>
                   </ul>
                 </div>
@@ -317,13 +455,13 @@ export function SubscriptionModal({
                   <button
                     type="button"
                     onClick={handlePayWithRazorpay}
-                    disabled={loading || isAdmin}
+                    disabled={loading || isAdmin || isAutopayRenewing}
                     className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-1.5 disabled:opacity-70 disabled:cursor-not-allowed"
                   >
                     {loading ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Opening Razorpay...</span>
+                        <span>Setting up Autopay...</span>
                       </>
                     ) : isAdmin ? (
                       <>
@@ -331,22 +469,27 @@ export function SubscriptionModal({
                         <span>Admin Access (Free)</span>
                       </>
                     ) : !user ? (
-                      <span>Sign In to Pay &amp; Unlock</span>
+                      <span>Sign In to Start Autopay</span>
+                    ) : isAutopayRenewing ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Autopay Active</span>
+                      </>
                     ) : isPro ? (
                       <>
                         <Sparkles className="w-3.5 h-3.5" />
-                        <span>Extend Pro Pass ({price})</span>
+                        <span>Restart Autopay ({price}{cycle === 'monthly' ? '/mo' : '/yr'})</span>
                       </>
                     ) : (
                       <>
                         <Sparkles className="w-3.5 h-3.5" />
-                        <span>Pay {price} via Razorpay</span>
+                        <span>Start Autopay — {price}{cycle === 'monthly' ? '/mo' : '/yr'}</span>
                       </>
                     )}
                   </button>
                   {!isAdmin && (
                     <p className="text-[10px] text-center text-slate-500 dark:text-slate-400">
-                      Secured by Razorpay · Instant activation after payment
+                      Secured by Razorpay Subscriptions · Cancel autopay anytime
                     </p>
                   )}
                 </div>
@@ -367,7 +510,7 @@ export function SubscriptionModal({
 
             {/* Footer Note */}
             <div className="pt-1 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-2">
-              <span>No auto-debit · One-time pass</span>
+              <span>Auto-renews · Cancel anytime</span>
               <span>·</span>
               <span>Verified server-side via Razorpay</span>
               <span>·</span>
