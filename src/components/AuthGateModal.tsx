@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { FormErrorBanner } from './FormErrorBanner';
+import { useBodyScrollLock } from '../utils/useBodyScrollLock';
 
 interface AuthGateModalProps {
   isOpen: boolean;
@@ -23,6 +24,8 @@ export function AuthGateModal({
   onSwitchMode,
 }: AuthGateModalProps) {
   const [rememberHint, setRememberHint] = useState(true);
+
+  useBodyScrollLock(isOpen);
 
   if (!isOpen) return null;
 

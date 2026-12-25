@@ -10,6 +10,7 @@ import {
   getFormatDisplayLabel,
   isTestMatch,
 } from '../utils/scoringEngine';
+import { useBodyScrollLock } from '../utils/useBodyScrollLock';
 
 interface ShareMatchModalProps {
   isOpen: boolean;
@@ -53,6 +54,8 @@ export function ShareMatchModal({
 }: ShareMatchModalProps) {
   const [copied, setCopied] = useState(false);
   const [instagramHint, setInstagramHint] = useState(false);
+
+  useBodyScrollLock(isOpen && Boolean(match));
 
   useEffect(() => {
     if (!isOpen) {

@@ -15,6 +15,7 @@ import {
 import { CricketMatch, Rivalry } from '../types/cricket';
 import { getRivalryDisplayHeading, getShortTeamName } from '../utils/scoringEngine';
 import { getRivalryHeadToHead, RivalrySummaryCard } from './RivalrySummaryCard';
+import { useBodyScrollLock } from '../utils/useBodyScrollLock';
 
 interface RivalriesViewProps {
   user: User | null;
@@ -49,6 +50,7 @@ export function RivalriesView({
   onBack,
 }: RivalriesViewProps) {
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  useBodyScrollLock(createModalOpen);
   const [rivalryName, setRivalryName] = useState('');
   const [teamA, setTeamA] = useState('');
   const [teamB, setTeamB] = useState('');

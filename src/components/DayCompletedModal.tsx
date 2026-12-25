@@ -8,6 +8,7 @@ import {
   getInningsLabel,
   getLeadTrailText,
 } from '../utils/scoringEngine';
+import { useBodyScrollLock } from '../utils/useBodyScrollLock';
 
 interface DayCompletedModalProps {
   match: CricketMatch;
@@ -24,6 +25,8 @@ export const DayCompletedModal: React.FC<DayCompletedModalProps> = ({
   onViewScorecard,
   onClose,
 }) => {
+  useBodyScrollLock(true);
+
   const totalDays = match.testConfig?.totalDays ?? 5;
   const currentDay = match.currentDay ?? 1;
   const isFinalDay = currentDay >= totalDays;

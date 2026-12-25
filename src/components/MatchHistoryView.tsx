@@ -160,7 +160,7 @@ export function MatchHistoryView({
         <button
           type="button"
           onClick={onNewMatch}
-          className="min-h-[38px] sm:min-h-[40px] px-3.5 sm:px-4 py-1.5 sm:py-2 bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto shadow-sm"
+          className="min-h-[38px] sm:min-h-[40px] px-3.5 sm:px-4 py-1.5 sm:py-2 bg-amber-400 hover:bg-amber-300 dark:bg-amber-400 dark:hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-bold rounded-xl transition-colors inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto shadow-md"
         >
           <PlusCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
           <span>Start Match</span>

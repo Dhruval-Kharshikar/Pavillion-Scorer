@@ -69,6 +69,12 @@ function getSafeDisplayName(user: User): string {
   return (user.displayName || user.email?.split('@')[0] || 'Scorer').trim().slice(0, 80) || 'Scorer';
 }
 
+function getSafePhotoURL(user: User): string {
+  const raw = (user.photoURL || '').trim();
+  if (!raw || raw.startsWith('data:')) return '';
+  return raw.slice(0, 500);
+}
+
 function mapDocToInvite(docId: string, d: Record<string, unknown>): PartnerInvite {
   return {
     code: String(d.code || docId),
@@ -105,7 +111,7 @@ function mapDocToPartnership(docId: string, d: Record<string, unknown>): Partner
 export async function getOrCreatePartnerInvite(user: User): Promise<PartnerInvite> {
   const path = 'partnerInvites';
   const ownerName = getSafeDisplayName(user);
-  const ownerPhotoURL = (user.photoURL || '').slice(0, 500);
+  const ownerPhotoURL = getSafePhotoURL(user);
 
   try {
     const q = query(collection(db, path), where('ownerId', '==', user.uid), limit(5));
@@ -160,7 +166,7 @@ export async function regeneratePartnerInvite(
 ): Promise<PartnerInvite> {
   const path = 'partnerInvites';
   const ownerName = getSafeDisplayName(user);
-  const ownerPhotoURL = (user.photoURL || '').slice(0, 500);
+  const ownerPhotoURL = getSafePhotoURL(user);
   const nextCode = generateInviteCode();
   const now = Date.now();
 
@@ -267,7 +273,7 @@ export async function joinPartnershipByCode(
   }
 
   const myName = getSafeDisplayName(user);
-  const myPhotoURL = (user.photoURL || '').slice(0, 500);
+  const myPhotoURL = getSafePhotoURL(user);
   const meFirst = user.uid < invite.ownerId;
   const user1Id = meFirst ? user.uid : invite.ownerId;
   const user1Name = meFirst ? myName : invite.ownerName;

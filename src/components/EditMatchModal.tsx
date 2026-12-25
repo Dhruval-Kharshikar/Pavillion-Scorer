@@ -12,6 +12,7 @@ import {
   isTestMatch,
 } from '../utils/scoringEngine';
 import { FormErrorBanner } from './FormErrorBanner';
+import { useBodyScrollLock } from '../utils/useBodyScrollLock';
 
 const EDIT_FORMAT_ORDER: MatchFormat[] = ['T10', 'T20', 'ODI', 'CUSTOM', 'TEST'];
 const EDIT_FORMAT_LABELS: Record<MatchFormat, string> = {
@@ -35,6 +36,8 @@ export function EditMatchModal({
   onClose,
   onSave,
 }: EditMatchModalProps) {
+  useBodyScrollLock(isOpen);
+
   const activeInnings = getActiveInnings(match);
   const initialFormat: MatchFormat = isTestMatch(match) ? 'TEST' : match.format;
   const [format, setFormat] = useState<MatchFormat>(initialFormat);

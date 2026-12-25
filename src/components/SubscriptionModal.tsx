@@ -18,6 +18,7 @@ import {
   syncRazorpaySubscription,
 } from '../services/razorpayCheckout';
 import { useSubscriptionAccess } from '../utils/admin';
+import { useBodyScrollLock } from '../utils/useBodyScrollLock';
 
 interface SubscriptionModalProps {
   isOpen: boolean;
@@ -39,6 +40,8 @@ export function SubscriptionModal({
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useBodyScrollLock(isOpen);
 
   if (!isOpen) return null;
 
@@ -187,9 +190,6 @@ export function SubscriptionModal({
                 <h2 id="pricing-modal-title" className="font-display text-base sm:text-lg font-bold leading-tight">
                   Pavilion Pro — Autopay Subscription
                 </h2>
-                <p className="text-xs text-blue-100 truncate">
-                  Live AI Commentary in 24 languages &amp; AI MVP Analysis
-                </p>
               </div>
             </div>
 
@@ -359,9 +359,6 @@ export function SubscriptionModal({
                     </span>
                     <span className="text-xs text-slate-500">always free</span>
                   </div>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Full match scoring console, full scorecards &amp; match history.
-                  </p>
 
                   <ul className="mt-4 space-y-2 text-xs text-slate-700 dark:text-slate-300">
                     <li className="flex items-center gap-2">
@@ -404,7 +401,7 @@ export function SubscriptionModal({
 
               {/* Plan 2: Pavilion Pro Autopay */}
               <div className="relative p-4 sm:p-5 rounded-xl border-2 border-blue-600 dark:border-blue-500 bg-white dark:bg-[#0B1838] shadow-lg flex flex-col justify-between space-y-4">
-                <div className="absolute -top-3 right-4 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 font-extrabold text-[10px] tracking-wide shadow-sm flex items-center gap-1">
+                <div className="absolute -top-3 right-4 px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-extrabold text-[10px] tracking-wide shadow-sm flex items-center gap-1">
                   <Sparkles className="w-3 h-3 text-slate-950" />
                   <span>AI POWERED</span>
                 </div>
@@ -423,9 +420,6 @@ export function SubscriptionModal({
                     </span>
                     <span className="text-xs text-slate-500 dark:text-slate-400">{periodLabel}</span>
                   </div>
-                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                    Full AI commentary in 24 languages &amp; AI MVP analysis.
-                  </p>
 
                   <ul className="mt-4 space-y-2 text-xs text-slate-800 dark:text-slate-200">
                     <li className="flex items-center gap-2">

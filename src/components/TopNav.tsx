@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { User } from 'firebase/auth';
 import {
+  AlertTriangle,
   ArrowLeft,
   Crown,
   Handshake,
@@ -8,15 +10,20 @@ import {
   Home,
   LogIn,
   LogOut,
-  Moon,
   PlusCircle,
   Sparkles,
-  Sun,
   Swords,
-  User as UserIcon,
+  X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { isAdminUser, useSubscriptionAccess } from '../utils/admin';
+import { useSubscriptionAccess } from '../utils/admin';
+import {
+  resolveUserAvatarUrl,
+  resolveUserDisplayName,
+  UserProfileData,
+} from '../utils/profilePresets';
+import { useBodyScrollLock } from '../utils/useBodyScrollLock';
+import { UserAvatar } from './UserAvatar';
 
 export type AppSection =
   | 'home'
@@ -25,15 +32,15 @@ export type AppSection =
   | 'rivalries'
   | 'rivalry_comparison'
   | 'partnerships'
+  | 'profile'
   | 'scorer';
 
 interface TopNavProps {
   activeSection: AppSection;
   user: User | null;
+  userProfile: UserProfileData | null;
   authLoading: boolean;
-  theme: 'light' | 'dark';
   isSpectatorMode?: boolean;
-  onToggleTheme: () => void;
   onExitSpectator?: () => void;
   onNavigate: (section: AppSection) => void;
   onOpenAuth: () => void;
@@ -41,7 +48,7 @@ interface TopNavProps {
   onOpenSubscription?: () => void;
 }
 
-const NAV_ITEMS: { id: Exclude<AppSection, 'scorer' | 'rivalry_comparison'>; label: string; icon: typeof Home }[] = [
+const NAV_ITEMS: { id: Exclude<AppSection, 'scorer' | 'rivalry_comparison' | 'profile'>; label: string; icon: typeof Home }[] = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'start_match', label: 'Start Match', icon: PlusCircle },
   { id: 'history', label: 'Match History', icon: History },
@@ -52,10 +59,9 @@ const NAV_ITEMS: { id: Exclude<AppSection, 'scorer' | 'rivalry_comparison'>; lab
 export function TopNav({
   activeSection,
   user,
+  userProfile,
   authLoading,
-  theme,
   isSpectatorMode = false,
-  onToggleTheme,
   onExitSpectator,
   onNavigate,
   onOpenAuth,
@@ -63,7 +69,10 @@ export function TopNav({
   onOpenSubscription,
 }: TopNavProps) {
   const { isPro, isAdmin } = useSubscriptionAccess();
+  const resolvedName = resolveUserDisplayName(userProfile, user);
+  const resolvedAvatarUrl = resolveUserAvatarUrl(userProfile, user);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const hamburgerButtonRef = useRef<HTMLButtonElement | null>(null);
   const mobileDrawerRef = useRef<HTMLDivElement | null>(null);
 
@@ -82,15 +91,28 @@ export function TopNav({
     return () => mq.removeEventListener('change', handleMediaChange);
   }, []);
 
-  // Lock background scrolling when mobile drawer is open
+  // Lock background scrolling when mobile drawer or logout warning is open
+  useBodyScrollLock(mobileMenuOpen);
+  useBodyScrollLock(logoutConfirmOpen);
+
+  // Close logout warning modal on Escape key or when signed out
   useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
+    if (!user) {
+      setLogoutConfirmOpen(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!logoutConfirmOpen) return;
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setLogoutConfirmOpen(false);
+      }
     };
-  }, [mobileMenuOpen]);
+    document.addEventListener('keydown', handleEscape);
+    return () => document.removeEventListener('keydown', handleEscape);
+  }, [logoutConfirmOpen]);
 
   // Close on Escape key, close on outside click, and manage focus
   useEffect(() => {
@@ -202,25 +224,28 @@ export function TopNav({
             </nav>
           )}
 
-          {/* Right (Desktop > 768px): Theme Toggle and Account Controls */}
+          {/* Right (Desktop > 768px): Profile Photo & Account Controls */}
           <div className="hidden min-[769px]:flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label={
-                theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
-              }
-              title={
-                theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
-              }
-              className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-transparent text-white hover:text-blue-100 hover:bg-white/10 transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            >
-              {theme === 'dark' ? (
-                <Sun className="w-4 h-4 shrink-0" />
-              ) : (
-                <Moon className="w-4 h-4 shrink-0" />
-              )}
-            </button>
+            {!isSpectatorMode && (
+              <button
+                type="button"
+                onClick={() => onNavigate('profile')}
+                aria-label={user ? `Open profile and settings (${resolvedName})` : 'Open profile and settings'}
+                title={user ? `${resolvedName} — Profile & Settings` : 'Profile & Settings'}
+                className={`inline-flex items-center justify-center rounded-full p-0.5 transition-all shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+                  activeSection === 'profile'
+                    ? 'ring-2 ring-amber-300 shadow-md'
+                    : 'ring-2 ring-white/40 hover:ring-amber-300'
+                }`}
+              >
+                <UserAvatar
+                  src={user ? resolvedAvatarUrl : null}
+                  name={resolvedName}
+                  sizeClass="w-8 h-8"
+                  guestFallback={!user}
+                />
+              </button>
+            )}
 
             {onOpenSubscription && !isSpectatorMode && (
               isAdmin ? (
@@ -247,7 +272,7 @@ export function TopNav({
                 <button
                   type="button"
                   onClick={onOpenSubscription}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 text-slate-950 font-bold text-xs shadow-md transition-all active:scale-95 whitespace-nowrap min-h-[40px]"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 dark:bg-amber-400 dark:hover:bg-amber-300 text-slate-950 font-bold text-xs shadow-md transition-colors active:scale-95 whitespace-nowrap min-h-[40px]"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-slate-950" />
                   <span>Pro Plan</span>
@@ -268,19 +293,7 @@ export function TopNav({
               <span className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
                 Loading...
               </span>
-            ) : user ? (
-              <button
-                type="button"
-                onClick={onSignOut}
-                title={`Signed in as ${user.email || user.displayName}${isAdminUser(user) ? ' (Admin)' : ''} — Click to sign out`}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 dark:bg-amber-400 dark:hover:bg-amber-300 rounded-xl shadow-md transition-colors whitespace-nowrap shrink-0 min-h-[40px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-              >
-                <span className="max-w-[140px] truncate">
-                  {user.displayName || user.email?.split('@')[0] || 'Account'}
-                </span>
-                <LogOut className="w-4 h-4 text-slate-950/80 shrink-0" />
-              </button>
-            ) : (
+            ) : !user && (
               <button
                 type="button"
                 onClick={onOpenAuth}
@@ -292,25 +305,28 @@ export function TopNav({
             )}
           </div>
 
-          {/* Right (Mobile <= 768px): Theme Toggle + Hamburger Toggle */}
+          {/* Right (Mobile <= 768px): Profile Photo + Hamburger Toggle */}
           <div className="flex min-[769px]:hidden items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label={
-                theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
-              }
-              title={
-                theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
-              }
-              className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-transparent text-white hover:text-blue-100 hover:bg-white/10 transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            >
-              {theme === 'dark' ? (
-                <Sun className="w-4 h-4 shrink-0" />
-              ) : (
-                <Moon className="w-4 h-4 shrink-0" />
-              )}
-            </button>
+            {!isSpectatorMode && (
+              <button
+                type="button"
+                onClick={() => handleMobileNavigate('profile')}
+                aria-label={user ? `Open profile and settings (${resolvedName})` : 'Open profile and settings'}
+                title={user ? `${resolvedName} — Profile & Settings` : 'Profile & Settings'}
+                className={`inline-flex items-center justify-center rounded-full p-0.5 transition-all shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+                  activeSection === 'profile'
+                    ? 'ring-2 ring-amber-300 shadow-md'
+                    : 'ring-2 ring-white/40 hover:ring-amber-300'
+                }`}
+              >
+                <UserAvatar
+                  src={user ? resolvedAvatarUrl : null}
+                  name={resolvedName}
+                  sizeClass="w-8 h-8"
+                  guestFallback={!user}
+                />
+              </button>
+            )}
 
             {isSpectatorMode ? (
               <button
@@ -456,20 +472,32 @@ export function TopNav({
                   </div>
                 ) : user ? (
                   <div className="space-y-2 pt-1">
-                    <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                      <UserIcon className="w-4 h-4 text-[#0A1D3D] dark:text-blue-400 shrink-0" />
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[#0A1D3D] dark:text-white truncate">
-                          {user.displayName || user.email?.split('@')[0] || 'Account'}
-                          {isAdminUser(user) ? ' · Admin' : ''}
-                        </p>
+                    <button
+                      type="button"
+                      onClick={() => handleMobileNavigate('profile')}
+                      className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 text-left transition-colors"
+                    >
+                      <UserAvatar
+                        src={resolvedAvatarUrl}
+                        name={resolvedName}
+                        sizeClass="w-8 h-8"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <p className="text-xs font-semibold text-[#0A1D3D] dark:text-white truncate">
+                            {resolvedName}
+                          </p>
+                          {(isPro || isAdmin) && (
+                            <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          )}
+                        </div>
                         {user.email && (
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                             {user.email}
                           </p>
                         )}
                       </div>
-                    </div>
+                    </button>
 
                     {onOpenSubscription && (
                       <button
@@ -501,7 +529,7 @@ export function TopNav({
                       type="button"
                       onClick={() => {
                         setMobileMenuOpen(false);
-                        onSignOut();
+                        setLogoutConfirmOpen(true);
                       }}
                       className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-red-700 dark:text-red-300 bg-red-50/80 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-900/50 transition-colors text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
                     >
@@ -516,9 +544,9 @@ export function TopNav({
                       setMobileMenuOpen(false);
                       onOpenAuth();
                     }}
-                    className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-600 transition-colors text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+                    className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 dark:bg-amber-400 dark:hover:bg-amber-300 transition-colors text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
                   >
-                    <LogIn className="w-4 h-4 shrink-0" />
+                    <LogIn className="w-4 h-4 shrink-0 text-slate-950" />
                     <span>Account / Sign in</span>
                   </button>
                 )}
@@ -527,6 +555,91 @@ export function TopNav({
           </>
         )}
       </AnimatePresence>
+
+      {/* Account Logout Warning Modal */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {logoutConfirmOpen && user && (
+              <motion.div
+                key="logout-warning-backdrop"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                onClick={() => setLogoutConfirmOpen(false)}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="logout-warning-title"
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm"
+              >
+                <motion.div
+                  initial={{ opacity: 0, y: 12, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.97 }}
+                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-sm bg-white dark:bg-[#0B152C] border border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden"
+                >
+                  <div className="p-5 sm:p-6 space-y-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+                          <AlertTriangle className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <h2
+                            id="logout-warning-title"
+                            className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white"
+                          >
+                            Log out of your account?
+                          </h2>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            {user.email || resolvedName || 'Signed in account'}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setLogoutConfirmOpen(false)}
+                        aria-label="Close warning dialog"
+                        className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      Warning: Logging out will end your current session and hide cloud-synced matches, rivalries, partnerships, and Pavilion Pro features on this device until you sign back in.
+                    </p>
+
+                    <div className="flex items-center justify-end gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setLogoutConfirmOpen(false)}
+                        className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#070E20] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold transition-colors"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLogoutConfirmOpen(false);
+                          onSignOut();
+                        }}
+                        className="min-h-[40px] px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors inline-flex items-center gap-1.5"
+                      >
+                        <LogOut className="w-4 h-4 shrink-0" />
+                        <span>Log Out</span>
+                      </button>
+                    </div>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </>
   );
 }

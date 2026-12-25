@@ -932,7 +932,7 @@ export function NewMatchSetup({
                   type="button"
                   disabled={isSubmitting}
                   onClick={handleStartMatchClick}
-                  className="min-h-[44px] px-6 py-2.5 bg-amber-500 hover:bg-amber-600 dark:bg-amber-500 dark:hover:bg-amber-600 disabled:opacity-60 disabled:cursor-not-allowed text-slate-950 text-sm font-bold rounded-xl shadow-md transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+                  className="min-h-[44px] px-6 py-2.5 bg-amber-400 hover:bg-amber-300 dark:bg-amber-400 dark:hover:bg-amber-300 disabled:opacity-60 disabled:cursor-not-allowed text-slate-950 text-sm font-bold rounded-xl shadow-md transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
                 >
                   <span>{isSubmitting ? 'Starting...' : 'Start Match'}</span>
                   <ArrowRight className="w-4 h-4 text-slate-950" />

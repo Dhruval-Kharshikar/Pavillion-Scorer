@@ -18,6 +18,13 @@
           "maxLength": 80,
           "description": "User display name."
         },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9@._]+$",
+          "description": "Customizable public handle / username for the scorer profile (letters, digits, @, ., _ only)."
+        },
         "email": {
           "type": "string",
           "minLength": 3,
@@ -27,7 +34,22 @@
         "photoURL": {
           "type": "string",
           "maxLength": 500,
-          "description": "Optional user profile avatar URL."
+          "description": "Optional user Google profile avatar URL."
+        },
+        "avatarSource": {
+          "type": "string",
+          "enum": ["google", "preset", "upload"],
+          "description": "Selected source for the user's active profile photo."
+        },
+        "avatarPresetId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Identifier of the recommended app avatar preset when avatarSource is preset."
+        },
+        "customAvatarData": {
+          "type": "string",
+          "maxLength": 262144,
+          "description": "Compressed custom uploaded square avatar Data URL when avatarSource is upload."
         },
         "createdAt": {
           "type": "string",

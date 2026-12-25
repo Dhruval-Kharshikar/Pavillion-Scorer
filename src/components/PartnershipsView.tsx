@@ -1374,7 +1374,7 @@ export function PartnershipsView({
                 <button
                   type="submit"
                   disabled={joining || !joinInput.trim()}
-                  className="min-h-[42px] px-5 py-2.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-55 disabled:cursor-not-allowed text-slate-950 font-bold text-xs sm:text-sm rounded-xl shadow-xs transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                  className="min-h-[42px] px-5 py-2.5 bg-amber-400 hover:bg-amber-300 dark:bg-amber-400 dark:hover:bg-amber-300 disabled:opacity-55 disabled:cursor-not-allowed text-slate-950 font-bold text-xs sm:text-sm rounded-xl shadow-xs transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <UserPlus className="w-4 h-4" />
                   <span>{joining ? 'Joining...' : 'Join Partnership'}</span>

@@ -102,20 +102,6 @@ export function MvpTab({
   const canViewAiMvp =
     isPro || (isSpectatorView && (isMatchAiEnabled || Boolean(cloudAnalysis)));
 
-  // Split-second clear peek on initial navigation when locked, then smoothly blur into lock state
-  const [isBlurred, setIsBlurred] = useState(false);
-
-  useEffect(() => {
-    if (!canViewAiMvp) {
-      const timer = setTimeout(() => {
-        setIsBlurred(true);
-      }, 750);
-      return () => clearTimeout(timer);
-    } else {
-      setIsBlurred(false);
-    }
-  }, [canViewAiMvp]);
-
   // Subscribe to synced Firestore AI MVP snapshot for Pro/Admin users or non-partner spectators on a Pro match
   useEffect(() => {
     if (!isCloudMatch || !canReadCloudMvp) {
@@ -286,7 +272,7 @@ export function MvpTab({
 
   const hasAiRatings = Boolean(aiAnalysis);
 
-  if (rows.length === 0) {
+  if (rows.length === 0 && canViewAiMvp) {
     return (
       <div className="w-full md:max-w-7xl md:mx-auto md:px-6">
         <section className="w-full bg-white dark:bg-[#0D2144] border-y md:border border-blue-200/80 dark:border-slate-800 md:rounded-2xl overflow-hidden shadow-xs">
@@ -305,10 +291,12 @@ export function MvpTab({
   }
 
   return (
-    <div className="w-full relative">
+    <div className={`w-full relative ${!canViewAiMvp ? 'grid grid-cols-1' : ''}`}>
       <div
-        className={`w-full space-y-4 transition-all duration-700 ease-out ${
-          !canViewAiMvp && isBlurred ? 'filter blur-md select-none pointer-events-none' : ''
+        className={`w-full space-y-4 ${
+          !canViewAiMvp
+            ? 'col-start-1 row-start-1 filter blur-md select-none pointer-events-none opacity-60'
+            : ''
         }`}
       >
         <div className="w-full md:max-w-7xl md:mx-auto md:px-6 space-y-4">
@@ -351,7 +339,7 @@ export function MvpTab({
               <button
                 type="button"
                 onClick={onOpenSubscription}
-                className="h-7 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-[11px] font-bold bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 text-slate-950 transition-all whitespace-nowrap shrink-0 shadow-xs active:scale-95"
+                className="h-7 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-[11px] font-bold bg-amber-400 hover:bg-amber-300 dark:bg-amber-400 dark:hover:bg-amber-300 text-slate-950 transition-colors whitespace-nowrap shrink-0 shadow-xs active:scale-95"
               >
                 <Sparkles className="w-3 h-3 text-slate-950" />
                 <span>AI Verdicts (Pro)</span>
@@ -642,11 +630,11 @@ export function MvpTab({
       </div>
     </div>
 
-    {/* Big "Subscribe to Unlock" Division overlay when locked after split-second peek */}
-    {!canViewAiMvp && isBlurred && (
-      <div className="absolute inset-0 z-30 flex items-start justify-center p-4 bg-slate-950/20 dark:bg-slate-950/40 backdrop-blur-xs transition-opacity duration-500">
-        <div className="sticky top-24 my-auto max-w-md w-full bg-white/95 dark:bg-[#0A1735]/95 backdrop-blur-md border-2 border-amber-400 dark:border-amber-500/70 rounded-2xl shadow-2xl p-6 sm:p-8 text-center space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-500 text-slate-950 flex items-center justify-center mx-auto shadow-md">
+    {/* Big "Subscribe to Unlock" Division overlay — immediately blurred whenever locked */}
+    {!canViewAiMvp && (
+      <div className="col-start-1 row-start-1 relative z-30 flex items-start justify-center p-4 sm:p-6 bg-slate-950/20 dark:bg-slate-950/40 backdrop-blur-xs">
+        <div className="sticky top-24 my-auto max-w-md w-full bg-white/95 dark:bg-[#0A1735]/95 backdrop-blur-md border-2 border-amber-400 dark:border-amber-400/75 rounded-2xl shadow-2xl p-6 sm:p-8 text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-amber-400 text-slate-950 flex items-center justify-center mx-auto shadow-md">
             <Lock className="w-7 h-7" />
           </div>
           <div className="space-y-1.5">
@@ -670,7 +658,7 @@ export function MvpTab({
             <button
               type="button"
               onClick={onOpenSubscription}
-              className="w-full py-3 px-6 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-extrabold text-sm shadow-lg transition-transform active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3 px-6 rounded-xl bg-amber-400 hover:bg-amber-300 dark:bg-amber-400 dark:hover:bg-amber-300 text-slate-950 font-bold text-sm shadow-lg transition-colors active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
             >
               <Crown className="w-4 h-4 text-slate-950" />
               <span>Start Autopay — ₹149/mo</span>

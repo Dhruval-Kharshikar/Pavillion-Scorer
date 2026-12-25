@@ -35,6 +35,7 @@ import {
   recomputeDayHistory,
 } from '../utils/scoringEngine';
 import { db, handleFirestoreError, OperationType } from './firebase';
+import { deriveDefaultUsername, USERNAME_ALLOWED_REGEX } from '../utils/profilePresets';
 
 function safeInt(val: unknown, min: number, max: number): number {
   const num = Number(val);
@@ -404,24 +405,47 @@ export async function syncUserProfile(user: User): Promise<void> {
   const path = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
   const displayName = (user.displayName || user.email?.split('@')[0] || 'Scorer').slice(0, 80);
+  const defaultUsername = deriveDefaultUsername(user.displayName, user.email);
   const email = (user.email || 'user@example.com').slice(0, 160);
   const photoURL = (user.photoURL || '').slice(0, 500);
 
   try {
     const existingSnap = await getDoc(ref);
     if (existingSnap.exists()) {
-      await updateDoc(ref, {
-        displayName,
-        email,
-        photoURL,
-        updatedAt: serverTimestamp(),
-      });
+      const existingData = existingSnap.data() as Record<string, unknown>;
+      const rawExistingUsername =
+        typeof existingData.username === 'string' ? existingData.username : '';
+      const validExistingUsername = USERNAME_ALLOWED_REGEX.test(rawExistingUsername)
+        ? rawExistingUsername
+        : '';
+      const updates: Record<string, unknown> = {};
+      if (!validExistingUsername) {
+        updates.username = deriveDefaultUsername(
+          rawExistingUsername || (typeof existingData.displayName === 'string' ? existingData.displayName : user.displayName),
+          user.email
+        );
+      }
+      if (existingData.email !== email) {
+        updates.email = email;
+      }
+      if (existingData.photoURL !== photoURL && !photoURL.startsWith('data:')) {
+        updates.photoURL = photoURL;
+      }
+      if (!existingData.displayName) {
+        updates.displayName = validExistingUsername || displayName;
+      }
+      if (Object.keys(updates).length > 0) {
+        updates.updatedAt = serverTimestamp();
+        await updateDoc(ref, updates);
+      }
     } else {
       await setDoc(ref, {
         uid: user.uid,
         displayName,
+        username: defaultUsername,
         email,
         photoURL,
+        avatarSource: 'google',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });

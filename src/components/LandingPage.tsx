@@ -170,7 +170,7 @@ export function LandingPage({
               <button
                 type="button"
                 onClick={onStartMatch}
-                className="min-h-[44px] px-6 py-2.5 bg-amber-500 hover:bg-amber-600 dark:bg-amber-400 dark:hover:bg-amber-300 text-slate-950 font-bold text-sm rounded-xl shadow-md transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+                className="min-h-[44px] px-6 py-2.5 bg-amber-400 hover:bg-amber-300 dark:bg-amber-400 dark:hover:bg-amber-300 text-slate-950 font-bold text-sm rounded-xl shadow-md transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
               >
                 <PlusCircle className="w-4 h-4 shrink-0 text-slate-950" />
                 <span>Start Free Match</span>
@@ -751,7 +751,7 @@ export function LandingPage({
             <button
               type="button"
               onClick={onStartMatch}
-              className="min-h-[44px] px-6 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm rounded-xl shadow-md transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+              className="min-h-[44px] px-6 py-2.5 bg-amber-400 hover:bg-amber-300 dark:bg-amber-400 dark:hover:bg-amber-300 text-slate-950 font-bold text-sm rounded-xl shadow-md transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0"
             >
               <span>Start Match Now</span>
               <ArrowRight className="w-4 h-4 shrink-0" />

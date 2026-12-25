@@ -9,11 +9,13 @@ import {
   Trophy,
 } from 'lucide-react';
 import { CricketMatch, MatchVisibility } from '../types/cricket';
+import { resolveUserDisplayName, UserProfileData } from '../utils/profilePresets';
 import { getAllInningsList } from '../utils/scoringEngine';
 import { MatchCardList } from './MatchCardList';
 
 interface HomeDashboardProps {
   user: User | null;
+  userProfile?: UserProfileData | null;
   liveMatches: CricketMatch[];
   completedMatches: CricketMatch[];
   loading: boolean;
@@ -31,6 +33,7 @@ interface HomeDashboardProps {
 
 export function HomeDashboard({
   user,
+  userProfile = null,
   liveMatches,
   completedMatches,
   loading,
@@ -44,7 +47,7 @@ export function HomeDashboard({
   onViewAllHistory,
   onOpenAuth,
 }: HomeDashboardProps) {
-  const firstName = user?.displayName ? user.displayName.split(' ')[0] : null;
+  const firstName = user ? resolveUserDisplayName(userProfile, user).split(' ')[0] : null;
   const recentCompleted = completedMatches.slice(0, 4);
 
   const allMatches = [...liveMatches, ...completedMatches];
@@ -74,7 +77,7 @@ export function HomeDashboard({
           <button
             type="button"
             onClick={onStartMatch}
-            className="min-h-[40px] sm:min-h-[44px] px-5 sm:px-6 py-2.5 bg-amber-500 hover:bg-amber-600 dark:bg-amber-500 dark:hover:bg-amber-600 text-slate-950 font-bold text-xs sm:text-sm rounded-xl transition-colors inline-flex items-center gap-2 shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            className="min-h-[40px] sm:min-h-[44px] px-5 sm:px-6 py-2.5 bg-amber-400 hover:bg-amber-300 dark:bg-amber-400 dark:hover:bg-amber-300 text-slate-950 font-bold text-xs sm:text-sm rounded-xl transition-colors inline-flex items-center gap-2 shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
             <PlusCircle className="w-4 h-4 shrink-0 text-slate-950" />
             <span>Start Match</span>

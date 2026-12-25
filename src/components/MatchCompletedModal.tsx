@@ -10,6 +10,7 @@ import {
   isTestMatch,
 } from '../utils/scoringEngine';
 import { getMatchTeamShortCode, getTeamOutcome } from './MatchCardList';
+import { useBodyScrollLock } from '../utils/useBodyScrollLock';
 
 interface MatchCompletedModalProps {
   isOpen: boolean;
@@ -26,6 +27,8 @@ export function MatchCompletedModal({
   onContinue,
   onViewScorecard,
 }: MatchCompletedModalProps) {
+  useBodyScrollLock(isOpen);
+
   if (!isOpen) return null;
 
   const testMode = isTestMatch(match);

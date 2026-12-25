@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   CheckCircle2,
+  ChevronDown,
   RotateCcw,
   UserPlus,
   Users,
@@ -41,6 +42,7 @@ import {
   isTestMatch,
   RecordBallInput,
 } from '../utils/scoringEngine';
+import { useBodyScrollLock } from '../utils/useBodyScrollLock';
 
 interface LiveScoreTabProps {
   match: CricketMatch;
@@ -374,6 +376,7 @@ export function LiveScoreTab({
   const [enforceFollowOn, setEnforceFollowOn] = useState(false);
   const [showEndDayConfirm, setShowEndDayConfirm] = useState(false);
   const [tenWicketDismissedKey, setTenWicketDismissedKey] = useState<string | null>(null);
+  const [isDockCollapsed, setIsDockCollapsed] = useState(false);
   const [inn2Error, setInn2Error] = useState<string | null>(null);
   const [inn2Shake, setInn2Shake] = useState(0);
 
@@ -405,6 +408,10 @@ export function LiveScoreTab({
     setShowEndDayConfirm(false);
     setTenWicketDismissedKey(null);
   }, [match.id, match.currentInnings]);
+
+  useEffect(() => {
+    setIsDockCollapsed(false);
+  }, [match.id]);
 
   // Detect newly appended run/wicket delivery (for scorer, co-scorer, and live spectator)
   useEffect(() => {
@@ -711,6 +718,29 @@ export function LiveScoreTab({
     );
   }, [innings?.bowlers, bowlingTeamHistory.bowlers]);
 
+  const needsNextBatter = Boolean(
+    innings &&
+      !innings.isCompleted &&
+      match.status !== 'completed' &&
+      !isDayDone &&
+      (!innings.strikerId || !innings.nonStrikerId)
+  );
+
+  const currentTenWicketKey = latestBallId
+    ? `${match.id}:${match.currentInnings}:${latestBallId}`
+    : null;
+  const showTenWicketPopup = Boolean(
+    innings &&
+      !readOnly &&
+      needsNextBatter &&
+      innings.wickets === 10 &&
+      latestBallEvent?.dismissalType !== 'retired_hurt' &&
+      currentTenWicketKey !== null &&
+      tenWicketDismissedKey !== currentTenWicketKey
+  );
+
+  useBodyScrollLock(showTenWicketPopup);
+
   if (!innings) return null;
 
   const striker = innings.batters.find((b) => b.id === innings.strikerId);
@@ -719,23 +749,6 @@ export function LiveScoreTab({
   const previousBowlerId =
     innings.bowlerId || innings.balls[innings.balls.length - 1]?.bowlerId || '';
   const previousBowler = innings.bowlers.find((b) => b.id === previousBowlerId);
-
-  const needsNextBatter =
-    !innings.isCompleted &&
-    match.status !== 'completed' &&
-    !isDayDone &&
-    (!innings.strikerId || !innings.nonStrikerId);
-
-  const currentTenWicketKey = latestBallId
-    ? `${match.id}:${match.currentInnings}:${latestBallId}`
-    : null;
-  const showTenWicketPopup =
-    !readOnly &&
-    needsNextBatter &&
-    innings.wickets === 10 &&
-    latestBallEvent?.dismissalType !== 'retired_hurt' &&
-    currentTenWicketKey !== null &&
-    tenWicketDismissedKey !== currentTenWicketKey;
 
   const currentOverNumber = Math.floor(innings.legalBalls / 6);
 
@@ -985,19 +998,41 @@ export function LiveScoreTab({
     isScoringActive && typeof document !== 'undefined'
       ? createPortal(
           <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 20 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed bottom-0 left-0 right-0 z-40 m-0 p-0 shadow-[0_-10px_28px_-2px_rgba(10,29,61,0.24),0_-2px_8px_rgba(10,29,61,0.12)] dark:shadow-[0_-14px_34px_-2px_rgba(0,0,0,0.78),0_-4px_12px_rgba(0,0,0,0.55)]"
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: isDockCollapsed ? '100%' : 0 }}
+            exit={{ opacity: 0, y: '100%' }}
+            transition={{
+              duration: prefersReducedMotion ? 0 : 0.28,
+              ease: [0.16, 1, 0.3, 1],
+            }}
+            className="fixed bottom-0 left-0 right-0 z-40 m-0 p-0 pointer-events-none"
           >
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute bottom-full left-0 right-0 h-5 bg-gradient-to-t from-slate-900/15 dark:from-black/60 to-transparent"
+              className={`pointer-events-none absolute bottom-full left-0 right-0 h-5 bg-gradient-to-t from-slate-900/15 dark:from-black/60 to-transparent transition-opacity duration-200 ${
+                isDockCollapsed ? 'opacity-0' : 'opacity-100'
+              }`}
             />
+            <button
+              type="button"
+              onClick={() => setIsDockCollapsed((prev) => !prev)}
+              aria-expanded={!isDockCollapsed}
+              aria-label={isDockCollapsed ? 'Show Record Delivery panel' : 'Hide Record Delivery panel'}
+              className="pointer-events-auto absolute bottom-[calc(100%-2px)] right-4 sm:right-6 z-10 w-9 h-7 inline-flex items-center justify-center rounded-t-xl bg-sky-200/95 hover:bg-sky-200 dark:bg-[#070E20] dark:hover:bg-[#0D1B3B] text-[#0A1D3D] dark:text-white border-t-2 border-x-2 border-blue-600 dark:border-blue-500 shadow-[0_-4px_12px_rgba(10,29,61,0.14)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            >
+              <ChevronDown
+                aria-hidden="true"
+                className={`w-4 h-4 transition-transform duration-300 ease-out ${
+                  isDockCollapsed ? 'rotate-180' : 'rotate-0'
+                }`}
+              />
+            </button>
             <section
               aria-label="Record Delivery Console"
-              className="w-full bg-white dark:bg-[#0D2144] border-t-2 border-blue-600 dark:border-blue-500 overflow-hidden"
+              aria-hidden={isDockCollapsed}
+              className={`w-full bg-white dark:bg-[#0D2144] border-t-2 border-blue-600 dark:border-blue-500 overflow-hidden shadow-[0_-10px_28px_-2px_rgba(10,29,61,0.24),0_-2px_8px_rgba(10,29,61,0.12)] dark:shadow-[0_-14px_34px_-2px_rgba(0,0,0,0.78),0_-4px_12px_rgba(0,0,0,0.55)] ${
+                isDockCollapsed ? 'pointer-events-none' : 'pointer-events-auto'
+              }`}
             >
               {/* Console Header + Sliding Extras Bar */}
               <div className="bg-sky-200/90 dark:bg-[#070E20] border-b border-sky-300/90 dark:border-slate-800 text-slate-900 dark:text-white">
@@ -1449,7 +1484,11 @@ export function LiveScoreTab({
     <div className="w-full md:max-w-7xl md:mx-auto md:px-6">
       <div
         className={`space-y-4 sm:space-y-5 ${
-          isScoringActive ? 'pb-48 sm:pb-40' : 'pb-6'
+          isScoringActive
+            ? isDockCollapsed
+              ? 'pb-14 sm:pb-12'
+              : 'pb-48 sm:pb-40'
+            : 'pb-6'
         }`}
       >
         {/* Match Completed Banner */}

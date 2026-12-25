@@ -30,6 +30,7 @@ import { MatchSummaryTab } from './components/MatchSummaryTab';
 import { MvpTab } from './components/MvpTab';
 import { NewMatchSetup } from './components/NewMatchSetup';
 import { PartnershipsView } from './components/PartnershipsView';
+import { ProfileView } from './components/ProfileView';
 import { RivalriesView } from './components/RivalriesView';
 import { RivalryComparisonView } from './components/RivalryComparisonView';
 import { ScorecardTab } from './components/ScorecardTab';
@@ -37,7 +38,9 @@ import { ShareMatchModal } from './components/ShareMatchModal';
 import { SubscriptionModal } from './components/SubscriptionModal';
 import { AppSection, TopNav } from './components/TopNav';
 import { auth, googleProvider } from './services/firebase';
+import { subscribeToUserProfile } from './services/profileService';
 import { useSubscriptionAccess } from './utils/admin';
+import { UserProfileData } from './utils/profilePresets';
 import {
   backfillOwnerMatchesVisibility,
   createMatchInFirestore,
@@ -138,7 +141,8 @@ const SECTION_ORDER: Record<AppSection, number> = {
   rivalries: 3,
   rivalry_comparison: 4,
   partnerships: 5,
-  scorer: 6,
+  profile: 6,
+  scorer: 7,
 };
 
 const SCORING_TAB_ORDER: Record<ScoringTab, number> = {
@@ -190,6 +194,7 @@ export default function App() {
   }, []);
 
   const [user, setUser] = useState<User | null>(null);
+  const [userProfile, setUserProfile] = useState<UserProfileData | null>(null);
   const { isPro } = useSubscriptionAccess();
   const [authReady, setAuthReady] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -581,6 +586,7 @@ export default function App() {
           console.error('Failed to sync profile:', err);
         }
       } else {
+        setUserProfile(null);
         setMatchesHistory([]);
         setHistoryError(null);
         setRivalriesError(null);
@@ -603,6 +609,21 @@ export default function App() {
     });
     return unsub;
   }, []);
+
+  // Real-time User Profile subscription (custom username and avatar)
+  useEffect(() => {
+    if (!authReady || !user) return;
+    const unsub = subscribeToUserProfile(
+      user.uid,
+      (profile) => {
+        setUserProfile(profile);
+      },
+      () => {
+        // Non-fatal; fallback to Firebase Auth identity
+      }
+    );
+    return unsub;
+  }, [authReady, user]);
 
   // Real-time Match History subscription (only when authenticated)
   useEffect(() => {
@@ -1137,6 +1158,18 @@ export default function App() {
     } catch (err) {
       console.error('Sign out failed:', err);
     }
+  };
+
+  const handleAccountDeleted = () => {
+    setSyncNotice(null);
+    setActiveMatch(null);
+    activeMatchRef.current = null;
+    try {
+      localStorage.removeItem(LOCAL_MATCH_STORAGE_KEY);
+    } catch {
+      // Ignore storage cleanup error
+    }
+    navigateSection('home', { resetHistoryToHome: true });
   };
 
   const handleStartMatch = (config: NewMatchConfig) => {
@@ -1776,10 +1809,9 @@ export default function App() {
         <TopNav
           activeSection={activeSection}
           user={user}
+          userProfile={userProfile}
           authLoading={!authReady}
-          theme={theme}
           isSpectatorMode={isSpectatorMode}
-          onToggleTheme={toggleTheme}
           onExitSpectator={exitSpectatorView}
           onNavigate={(next) => {
             if (next === 'partnerships') {
@@ -2163,6 +2195,7 @@ export default function App() {
                 ) : (
                   <HomeDashboard
                     user={user}
+                    userProfile={userProfile}
                     liveMatches={liveMatches}
                     completedMatches={completedMatches}
                     loading={historyLoading}
@@ -2275,6 +2308,28 @@ export default function App() {
                   onCoScoreMatch={handleOpenScorerMatch}
                   onViewCompletedMatch={handleOpenHistoryMatch}
                   onOpenAuth={handleOpenAuth}
+                  onBack={handleGoBack}
+                />
+              </motion.div>
+            )}
+
+            {!isSpectatorMode && activeSection === 'profile' && (
+              <motion.div
+                key="section-profile"
+                initial={{ opacity: 0, x: sectionDirection * 28 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -sectionDirection * 28 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <ProfileView
+                  user={user}
+                  userProfile={userProfile}
+                  theme={theme}
+                  onToggleTheme={toggleTheme}
+                  onOpenAuth={handleOpenAuth}
+                  onSignOut={handleSignOut}
+                  onAccountDeleted={handleAccountDeleted}
+                  onOpenSubscription={handleOpenSubscription}
                   onBack={handleGoBack}
                 />
               </motion.div>
